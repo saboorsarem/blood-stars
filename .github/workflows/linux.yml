@@ -58,12 +58,6 @@ jobs:
       - name: Integration test
         run: bash tests/integration.sh ./blood-stars
 
-      - name: Live GitHub fetch check
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BLOOD_STARS_LIVE_TEST: "1"
-        run: bash tests/integration.sh ./blood-stars
-
       - name: Upload Linux binary
         uses: actions/upload-artifact@v7
         with:

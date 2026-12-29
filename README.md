@@ -146,6 +146,12 @@ Linux distributions. Only the `stargazers` (and optional search rank) endpoints
 are called; the token is passed in an `Authorization` header and never written
 to cache or output.
 
+**GitHub Actions note:** the built-in `secrets.GITHUB_TOKEN` is an installation
+token and receives `403` from the stargazers endpoint (observed in CI). For a
+scheduled workflow, store a user-owned personal access token as a repository
+secret (for example `BLOOD_STARS_TOKEN`, classic scope `public_repo`) and pass
+it as `GITHUB_TOKEN`; see `docs/examples/star-history.yml`.
+
 ## Input JSON formats
 
 `--input` accepts any of:
@@ -195,8 +201,12 @@ see a fresh push immediately.
 ```sh
 blood test --engine vm --all-reaching     # 16 VM tests: parsing, dates, layout, SVG determinism
 bash tests/integration.sh ./blood-stars   # CLI integration, XML/JSON validation, error paths
-BLOOD_STARS_LIVE_TEST=1 bash tests/integration.sh ./blood-stars   # optional live GitHub check
+BLOOD_STARS_LIVE_TEST=1 bash tests/integration.sh ./blood-stars   # optional live check (user token)
 ```
+
+CI runs the offline fixture integration suite. The live check was verified
+locally with a user token (`gh auth token`); it is optional in CI because the
+built-in Actions token gets `403` from the stargazers endpoint.
 
 `tests/integration.sh` uses Python only to validate JSON/XML outputs and compare
 fixture expectations; the binary itself has no Python dependency.

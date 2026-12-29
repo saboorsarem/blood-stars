@@ -26,8 +26,8 @@ it is implemented and tested.
 | VM tests | Done | 16 tests, all passing |
 | Shell/integration test | Done | `tests/integration.sh`; fixed fixture + XML/JSON checks + error paths |
 | Lint 0 warnings | Done | `blood lint src/` reports `0 lint findings` |
-| CI Linux | Done | `.github/workflows/linux.yml` (check, lint, test, build, integration, live check) |
-| CI Windows | Done | `.github/workflows/windows.yml` (check, lint, test, build, integration) |
+| CI Linux | Done | `.github/workflows/linux.yml` (check, lint, test, build, offline integration) |
+| CI Windows | Done | `.github/workflows/windows.yml` (check, lint, test, build, offline integration) |
 | Release v0.1.0 | Done | Tag `v0.1.0`; release workflow publishes Windows/Linux binaries, sample SVG, badge, `SHA256SUMS.txt` |
 | Real chart for saboorsarem/Blood-Office | Done | `docs/star-history.svg`, 149 stars, first `2026-12-26T21:56:14Z`, last `2026-12-29T22:45:26Z` |
 | Pure Blood, no C/Rust/TS/Node/FFI | Done for tool code | Only `.blood` sources in `src/`; shell script only runs CLI + Python validation |
@@ -89,7 +89,11 @@ it is implemented and tested.
   returned `401 {"message":"Requires authentication"}` without a token; with a
   token it returned `200` and the full stargazer list.
 - **Handling:** blood-stars reads `GITHUB_TOKEN`, then `GH_TOKEN`, then runs
-  `gh auth token`. CI uses `secrets.GITHUB_TOKEN`. Clear error if none exists.
+  `gh auth token`. Clear error if none exists.
+- **GitHub Actions finding:** `secrets.GITHUB_TOKEN` is an installation token and
+  returned `403` from the stargazers endpoint in CI; CI therefore runs the
+  offline fixture suite, and scheduled user workflows should use a user-owned
+  PAT secret (see `docs/examples/star-history.yml`).
 
 ### Rank accuracy
 

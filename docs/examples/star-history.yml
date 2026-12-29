@@ -26,7 +26,9 @@ jobs:
 
       - name: Regenerate chart and badge
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Use a user-owned PAT secret: the built-in Actions GITHUB_TOKEN
+          # receives 403 from GitHub's stargazers endpoint.
+          GITHUB_TOKEN: ${{ secrets.BLOOD_STARS_TOKEN }}
         run: |
           set -euo pipefail
           /tmp/blood-stars --repo "$GITHUB_REPOSITORY" \
