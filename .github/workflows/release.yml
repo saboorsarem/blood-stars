@@ -1,0 +1,210 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  BLOOD_VERSION: 0.0.26
+
+jobs:
+  linux:
+    name: Build Linux binary
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install build tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang lld curl ca-certificates
+
+      - name: Install Blood ${{ env.BLOOD_VERSION }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 4 -o /tmp/install.sh "https://raw.githubusercontent.com/anomalyco/blood/v$BLOOD_VERSION/tools/install/install.sh"
+          sh /tmp/install.sh --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Check, lint, test, build and verify
+        run: |
+          set -euo pipefail
+          blood --version
+          blood pkg lock
+          blood check
+          blood lint src/
+          blood test --engine vm --all-reaching
+          mkdir -p dist
+          blood build bloodstars.main -o dist/blood-stars-linux-x86_64
+          chmod +x dist/blood-stars-linux-x86_64
+          bash tests/integration.sh ./dist/blood-stars-linux-x86_64
+          file dist/blood-stars-linux-x86_64
+
+      - name: Upload Linux binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: blood-stars-linux-x86_64
+          path: dist/blood-stars-linux-x86_64
+          if-no-files-found: error
+
+  windows:
+    name: Build Windows binary
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Cache Blood toolchain
+        id: blood-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/AppData/Local/Programs/Blood
+          key: blood-${{ runner.os }}-${{ runner.arch }}-${{ env.BLOOD_VERSION }}
+
+      - name: Install Blood ${{ env.BLOOD_VERSION }}
+        if: steps.blood-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          for ($i = 1; $i -le 4; $i++) {
+            try {
+              Invoke-WebRequest -Uri "https://raw.githubusercontent.com/anomalyco/blood/v$env:BLOOD_VERSION/tools/install/install.ps1" -OutFile install.ps1 -ErrorAction Stop
+              break
+            } catch {
+              if ($i -eq 4) { throw }
+              Start-Sleep -Seconds 10
+            }
+          }
+          & ./install.ps1 -Version $env:BLOOD_VERSION
+
+      - name: Add Blood and LLVM to PATH
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "$LOCALAPPDATA/Programs/Blood/bin" >> "$GITHUB_PATH"
+          if [ -x "/c/Program Files/LLVM/bin/clang.exe" ]; then
+            echo "C:/Program Files/LLVM/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Check, lint, test, build and verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          blood --version
+          blood pkg lock
+          blood check
+          blood lint src/
+          blood test --engine vm --all-reaching
+          mkdir -p dist
+          blood build bloodstars.main -o dist/blood-stars-windows-x86_64.exe
+          bash tests/integration.sh ./dist/blood-stars-windows-x86_64.exe
+
+      - name: Upload Windows binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: blood-stars-windows-x86_64
+          path: dist/blood-stars-windows-x86_64.exe
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download Linux binary
+        uses: actions/download-artifact@v8
+        with:
+          name: blood-stars-linux-x86_64
+          path: dist
+
+      - name: Download Windows binary
+        uses: actions/download-artifact@v8
+        with:
+          name: blood-stars-windows-x86_64
+          path: dist
+
+      - name: Assemble release assets and checksums
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          cp dist/blood-stars-linux-x86_64 release/
+          cp dist/blood-stars-windows-x86_64.exe release/
+          cp docs/star-history.svg release/star-history.svg
+          cp docs/stars-badge.svg release/stars-badge.svg
+          cp README.md LICENSE CHANGELOG.md release/
+          (
+            cd release
+            sha256sum * > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+          )
+
+      - name: Compose release notes
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          cat > RELEASE_NOTES.md <<EOF
+          # blood-stars ${tag}
+
+          Native, zero-FFI star-history chart generator written in Blood 0.0.26.
+
+          ## Assets
+
+          | Asset | Description |
+          |---|---|
+          | \`blood-stars-linux-x86_64\` | Linux x86-64 CLI binary |
+          | \`blood-stars-windows-x86_64.exe\` | Windows x64 CLI binary |
+          | \`star-history.svg\` | Sample chart for \`saboorsarem/Blood-Office\` (149 stars) |
+          | \`stars-badge.svg\` | Sample \`stars: 149\` badge |
+          | \`SHA256SUMS.txt\` | SHA-256 checksums for all release assets |
+
+          ## Quick start
+
+          \`\`\`sh
+          blood-stars --repo saboorsarem/Blood-Office --out star-history.svg
+          blood-stars --input tests/fixtures/stars.json --style pulse --out pulse.svg
+          \`\`\`
+
+          Embed in a README:
+
+          \`\`\`markdown
+          ![Star history](docs/star-history.svg)
+          \`\`\`
+
+          Live GitHub fetch requires a token (\`GITHUB_TOKEN\`, \`GH_TOKEN\`, or \`gh auth login\`)
+          and the system \`curl\` binary. Offline \`--input\` / \`--offline\` modes are fully native.
+
+          Verify downloads with \`sha256sum -c SHA256SUMS.txt\` (Linux) or
+          \`certutil -hashfile <file> SHA256\` (Windows).
+          EOF
+
+      - name: Create or update GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          shopt -s nullglob
+          assets=(release/blood-stars-linux-x86_64 release/blood-stars-windows-x86_64.exe release/star-history.svg release/stars-badge.svg release/README.md release/LICENSE release/CHANGELOG.md release/SHA256SUMS.txt)
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "blood-stars ${tag}" --notes-file RELEASE_NOTES.md
+          else
+            gh release create "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --title "blood-stars ${tag}" --notes-file RELEASE_NOTES.md --verify-tag
+          fi

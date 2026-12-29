@@ -1,0 +1,455 @@
+namespace bloodstars.render
+
+@derive(Copy, Eq, Show)
+pub enum ChartStyle {
+    Line
+    Area
+    Bars
+    Pulse
+}
+
+@derive(Copy, Eq, Show)
+pub enum AxisMode {
+    Date
+    Timeline
+}
+
+pub struct ChartOptions {
+    pub style: ChartStyle = .Area
+    pub axis: AxisMode = .Date
+    pub title: str = "Star History"
+    pub width: u64 = 1200
+    pub height: u64 = 640
+    pub particles: bool = true
+}
+
+const BG: str = "#0a0a10"
+const PANEL: str = "#101018"
+const PANEL_2: str = "#151522"
+const BORDER: str = "#272738"
+const GRID: str = "#ffffff"
+const TEXT: str = "#f5f6fa"
+const MUTED: str = "#9aa3b8"
+const FAINT: str = "#6c7488"
+const ACCENT: str = "#e11d3a"
+const ACCENT_HOT: str = "#ff4d63"
+const ACCENT_DIM: str = "#7a1226"
+const COMPARE: str = "#4cc9f0"
+const FONT: str = "Segoe UI, Inter, system-ui, -apple-system, Helvetica, Arial, sans-serif"
+
+pub fn parse_style(name: str) -> Option<ChartStyle> {
+    let lower = std.text.ascii_lower_str(name.trim())
+    if lower == "line" { return .Some(.Line) }
+    if lower == "area" { return .Some(.Area) }
+    if lower == "bars" || lower == "bar" { return .Some(.Bars) }
+    if lower == "pulse" { return .Some(.Pulse) }
+    .None
+}
+
+pub fn style_name(style: ChartStyle) -> str {
+    match style {
+        .Line => "line"
+        .Area => "area"
+        .Bars => "bars"
+        .Pulse => "pulse"
+    }
+}
+
+pub fn parse_axis(name: str) -> Option<AxisMode> {
+    let lower = std.text.ascii_lower_str(name.trim())
+    if lower == "date" { return .Some(.Date) }
+    if lower == "timeline" || lower == "index" || lower == "ordinal" { return .Some(.Timeline) }
+    .None
+}
+
+pub fn axis_name(axis: AxisMode) -> str {
+    match axis {
+        .Date => "date"
+        .Timeline => "timeline"
+    }
+}
+
+priv fn fmt_tenths(v: i64) -> str {
+    let neg = v < 0
+    let a = if neg { -v } else { v }
+    let whole = a / 10
+    let frac = a % 10
+    if neg { "-${whole}.${frac}" } else { "${whole}.${frac}" }
+}
+
+priv fn escape_xml(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c == '&' {
+            out.push_str("&amp;")
+        } else if c == '<' {
+            out.push_str("&lt;")
+        } else if c == '>' {
+            out.push_str("&gt;")
+        } else if c == '"' {
+            out.push_str("&quot;")
+        } else if c == '\'' {
+            out.push_str("&#39;")
+        } else {
+            out.push_byte(c)
+        }
+    }
+    out.to_str() ?? ""
+}
+
+priv fn nice_step(max_value: u64) -> u64 {
+    let m = if max_value < 1 { 1 } else { max_value }
+    let candidates: [u64; 23] = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 100000, 200000, 500000, 1000000]
+    for step in candidates {
+        let buckets = (m + step - 1) / step
+        if buckets <= 5 { return step }
+    }
+    2000000
+}
+
+priv fn nice_max(max_value: u64, step: u64) -> u64 {
+    let m = if max_value < 1 { 1 } else { max_value }
+    let rounded = ((m + step - 1) / step) * step
+    if rounded < step * 2 { step * 2 } else { rounded }
+}
+
+priv fn x_for_time(t: i64, t_min: i64, span: i64, left: i64, plot_w: i64) -> i64 {
+    if span <= 0 { return left * 10 }
+    left * 10 + ((t - t_min) * plot_w * 10) / span
+}
+
+priv fn y_for_count(value: u64, y_max: u64, top: i64, plot_h: i64) -> i64 {
+    let denom = if y_max < 1 { 1 } else { y_max }
+    (top + plot_h) * 10 - (value.to_i64() * plot_h * 10) / denom.to_i64()
+}
+
+priv fn build_points(stars: Vec<i64>, t_min: i64, t_max: i64, y_max: u64, axis: AxisMode, left: i64, plot_w: i64, top: i64, plot_h: i64) -> Vec<(i64, i64)> {
+    let pts = Vec.new<(i64, i64)>()
+    let count = stars.len()
+    let span = if t_max > t_min { t_max - t_min } else { 1 }
+    let _ = axis
+    pts.push((x_for_time(t_min, t_min, span, left, plot_w), y_for_count(0, y_max, top, plot_h)))
+    for i in 0..count {
+        let x = x_for_time(stars[i], t_min, span, left, plot_w)
+        pts.push((x, y_for_count(i, y_max, top, plot_h)))
+        pts.push((x, y_for_count(i + 1, y_max, top, plot_h)))
+    }
+    pts
+}
+
+priv fn path_from_points(pts: Vec<(i64, i64)>) -> str {
+    let d = ""
+    for i in 0..pts.len() {
+        let p = pts[i]
+        if i == 0 { d.push("M") } else { d.push(" L") }
+        d.push(fmt_tenths(p.0))
+        d.push(" ")
+        d.push(fmt_tenths(p.1))
+    }
+    d
+}
+
+priv fn area_from_points(pts: Vec<(i64, i64)>, bottom: i64) -> str {
+    if pts.is_empty() { return "" }
+    let d = path_from_points(pts)
+    let last = pts[pts.len() - 1]
+    let first = pts[0]
+    d.push(" L")
+    d.push(fmt_tenths(last.0))
+    d.push(" ")
+    d.push(fmt_tenths(bottom * 10))
+    d.push(" L")
+    d.push(fmt_tenths(first.0))
+    d.push(" ")
+    d.push(fmt_tenths(bottom * 10))
+    d.push(" Z")
+    d
+}
+
+priv fn sparkles(seed: u64, width: u64, height: u64, count: u64) -> str {
+    let out = ""
+    for i in 0..count {
+        let a = (seed + i * 37 + 11) % 997
+        let b = (seed * 3 + i * 71 + 29) % 991
+        let x = 40 + (a * (width - 80)) / 997
+        let y = 150 + (b * (height - 250)) / 991
+        let r = 1 + (i % 3)
+        let op = 18 + (i % 5) * 9
+        out.push("<circle cx=\"${x}\" cy=\"${y}\" r=\"${r}\" fill=\"${ACCENT_HOT}\" opacity=\"0.${op}\"/>")
+    }
+    out
+}
+
+priv fn grid_lines(y_max: u64, step: u64, left: i64, right: i64, top: i64, bottom: i64, plot_h: i64) -> str {
+    let out = ""
+    let mut_val = 0
+    while mut_val <= y_max {
+        let y = fmt_tenths(y_for_count(mut_val, y_max, top, plot_h))
+        out.push("<line x1=\"${left}\" y1=\"${y}\" x2=\"${right}\" y2=\"${y}\" stroke=\"${GRID}\" stroke-opacity=\"0.055\" stroke-width=\"1\"/>")
+        let ly = fmt_tenths(y_for_count(mut_val, y_max, top, plot_h) + 45)
+        out.push("<text x=\"${left - 14}\" y=\"${ly}\" text-anchor=\"end\" fill=\"${FAINT}\" font-size=\"12\" font-family=\"${FONT}\">${mut_val}</text>")
+        mut_val += step
+    }
+    out
+}
+
+priv fn x_axis(series: bloodstars.data.StarSeries, axis: AxisMode, t_min: i64, t_max: i64, left: i64, right: i64, bottom: i64) -> str {
+    let out = ""
+    let span = if t_max > t_min { t_max - t_min } else { 1 }
+    let span_days = span / 86400
+    for i in 0..5 {
+        let frac: i64 = i.to_i64()
+        let x = left + ((right - left) * frac) / 4
+        let xf = fmt_tenths(x * 10)
+        out.push("<line x1=\"${xf}\" y1=\"${bottom}\" x2=\"${xf}\" y2=\"${bottom + 6}\" stroke=\"${MUTED}\" stroke-opacity=\"0.4\" stroke-width=\"1\"/>")
+        let label = if axis is .Timeline {
+            let offset = (span * frac) / 4
+            if span_days <= 4 {
+                "+${offset / 3600}h"
+            } else {
+                "D+${offset / 86400}"
+            }
+        } else {
+            let t = t_min + (span * frac) / 4
+            if span_days <= 4 {
+                bloodstars.timefmt.format_month_day_time(t)
+            } else {
+                bloodstars.timefmt.format_month_day(t)
+            }
+        }
+        out.push("<text x=\"${xf}\" y=\"${bottom + 28}\" text-anchor=\"middle\" fill=\"${FAINT}\" font-size=\"12\" font-family=\"${FONT}\">${label}</text>")
+    }
+    let caption = if axis is .Timeline { "ELAPSED TIMELINE (SINCE FIRST STAR)" } else { "DATE (UTC)" }
+    out.push("<text x=\"${(left + right) / 2}\" y=\"${bottom + 50}\" text-anchor=\"middle\" fill=\"${MUTED}\" font-size=\"11\" letter-spacing=\"2.4\" font-family=\"${FONT}\">${caption}</text>")
+    out
+}
+
+priv fn pulse_rings(pts: Vec<(i64, i64)>, count: u64, color: str) -> str {
+    let out = ""
+    if pts.is_empty() { return out }
+    let stride = if count <= 10 { 1 } else { count / 10 }
+    for i in 0..pts.len() {
+        if i == 0 { continue }
+        let p = pts[i]
+        let idx = (i + 1) / 2
+        if idx % stride == 0 || i == pts.len() - 1 {
+            let x = fmt_tenths(p.0)
+            let y = fmt_tenths(p.1)
+            out.push("<circle cx=\"${x}\" cy=\"${y}\" r=\"5\" fill=\"none\" stroke=\"${color}\" stroke-opacity=\"0.5\" stroke-width=\"1.5\"/>")
+            out.push("<circle cx=\"${x}\" cy=\"${y}\" r=\"10\" fill=\"none\" stroke=\"${color}\" stroke-opacity=\"0.18\" stroke-width=\"1\"/>")
+        }
+    }
+    out
+}
+
+priv fn series_path(series: bloodstars.data.StarSeries, axis: AxisMode, t_min: i64, t_max: i64, y_max: u64, left: i64, plot_w: i64, top: i64, plot_h: i64) -> Vec<(i64, i64)> {
+    build_points(series.stars, t_min, t_max, y_max, axis, left, plot_w, top, plot_h)
+}
+
+priv fn bars_svg(series: bloodstars.data.StarSeries, t_min: i64, t_max: i64, y_max: u64, left: i64, plot_w: i64, top: i64, plot_h: i64, bottom: i64) -> str {
+    let out = ""
+    let count = series.stars.len()
+    if count == 0 { return out }
+    let buckets: u64 = if count < 32 { count } else { 32 }
+    let span = if t_max > t_min { t_max - t_min } else { 1 }
+    let slot_w = plot_w * 10 / buckets.to_i64()
+    let gap = 3
+    for b in 0..buckets {
+        let end_idx = ((b + 1) * count) / buckets
+        let end_t = if b + 1 >= buckets { t_max } else { t_min + (span * (b + 1).to_i64()) / buckets.to_i64() }
+        let start_t = t_min + (span * b.to_i64()) / buckets.to_i64()
+        let x0 = x_for_time(start_t, t_min, span, left, plot_w) + gap
+        let x1 = if b + 1 >= buckets { left * 10 + plot_w * 10 } else { x_for_time(end_t, t_min, span, left, plot_w) - gap }
+        let w = if x1 > x0 { x1 - x0 } else { slot_w - gap * 2 }
+        let y = y_for_count(end_idx, y_max, top, plot_h)
+        let h = (bottom * 10) - y
+        if h > 0 {
+            let op = if b % 2 == 0 { "0.82" } else { "0.62" }
+            out.push("<rect x=\"${fmt_tenths(x0)}\" y=\"${fmt_tenths(y)}\" width=\"${fmt_tenths(w)}\" height=\"${fmt_tenths(h)}\" rx=\"4\" fill=\"url(#barGrad)\" opacity=\"${op}\"/>")
+            out.push("<rect x=\"${fmt_tenths(x0)}\" y=\"${fmt_tenths(y)}\" width=\"${fmt_tenths(w)}\" height=\"4\" rx=\"2\" fill=\"${ACCENT_HOT}\" opacity=\"0.9\"/>")
+        }
+    }
+    out
+}
+
+priv fn line_svg(pts: Vec<(i64, i64)>, color: str, area: bool, bottom: i64, width: u64, glow: bool) -> str {
+    let out = ""
+    if pts.is_empty() { return out }
+    let d = path_from_points(pts)
+    if area {
+        let ad = area_from_points(pts, bottom)
+        out.push("<path d=\"${ad}\" fill=\"url(#areaGrad)\"/>")
+    }
+    if glow {
+        out.push("<path d=\"${d}\" fill=\"none\" stroke=\"${color}\" stroke-width=\"${width + 7}\" stroke-linecap=\"round\" stroke-linejoin=\"round\" opacity=\"0.18\" filter=\"url(#glow)\"/>")
+    }
+    out.push("<path d=\"${d}\" fill=\"none\" stroke=\"${color}\" stroke-width=\"${width}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>")
+    out
+}
+
+priv fn dots_svg(pts: Vec<(i64, i64)>, color: str) -> str {
+    let out = ""
+    if pts.is_empty() { return out }
+    let last = pts[pts.len() - 1]
+    out.push("<circle cx=\"${fmt_tenths(last.0)}\" cy=\"${fmt_tenths(last.1)}\" r=\"7\" fill=\"${color}\"/>")
+    out.push("<circle cx=\"${fmt_tenths(last.0)}\" cy=\"${fmt_tenths(last.1)}\" r=\"7\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/>")
+    out
+}
+
+priv fn badge_pill(x: i64, y: i64, label: str, color: str) -> str {
+    let w = 30 + label.len().to_i64() * 7
+    "<g><rect x=\"${x}\" y=\"${y}\" width=\"${w}\" height=\"28\" rx=\"14\" fill=\"${PANEL_2}\" stroke=\"${BORDER}\"/><circle cx=\"${x + 14}\" cy=\"${y + 14}\" r=\"4\" fill=\"${color}\"/><text x=\"${x + 26}\" y=\"${y + 18}\" fill=\"${TEXT}\" font-size=\"12\" font-family=\"${FONT}\">${escape_xml(label)}</text></g>"
+}
+
+/// Render a complete, self-contained SVG chart.
+pub fn render_svg(series: bloodstars.data.StarSeries, compare: Option<bloodstars.data.StarSeries>, opts: ChartOptions) -> str {
+    let width = opts.width
+    let height = opts.height
+    let left: i64 = 86
+    let right: i64 = width.to_i64() - 44
+    let top: i64 = 188
+    let bottom: i64 = height.to_i64() - 100
+    let plot_w = right - left
+    let plot_h = bottom - top
+    let count = series.stars.len()
+    let has_compare = compare is .Some(_)
+
+    let t_min: i64 = if count > 0 { series.stars[0] } else { 0 }
+    let t_max: i64 = if count > 0 { series.stars[count - 1] } else { 1 }
+    let mut_min = t_min
+    let mut_max = t_max
+    let mut_max_count = count
+    if compare is .Some(other) {
+        if other.stars.len() > 0 {
+            if other.stars[0] < mut_min { mut_min = other.stars[0] }
+            if other.stars[other.stars.len() - 1] > mut_max { mut_max = other.stars[other.stars.len() - 1] }
+            if other.stars.len() > mut_max_count { mut_max_count = other.stars.len() }
+        }
+    }
+    if mut_max <= mut_min { mut_max = mut_min + 1 }
+    let step = nice_step(mut_max_count)
+    let y_max = nice_max(mut_max_count, step)
+
+    let title_text = if opts.title.is_empty() { series.repo.clone() } else { opts.title.clone() }
+    let range_text = if count > 0 {
+        "${bloodstars.timefmt.format_date(t_min)}  →  ${bloodstars.timefmt.format_date(t_max)}"
+    } else { "no stars in range" }
+    let latest_text = if count > 0 { bloodstars.timefmt.format_date(t_max) } else { "-" }
+    let subtitle = if series.repo.is_empty() {
+        "${count} GitHub stars  ·  ${range_text}"
+    } else {
+        "${series.repo}  ·  ${count} GitHub stars  ·  ${range_text}"
+    }
+
+    let out = ""
+    out.push("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${width}\" height=\"${height}\" viewBox=\"0 0 ${width} ${height}\" role=\"img\" aria-labelledby=\"title desc\">")
+    out.push("<title id=\"title\">${escape_xml(title_text)}</title>")
+    out.push("<desc id=\"desc\">${escape_xml(subtitle)}</desc>")
+    out.push("<defs>")
+    out.push("<linearGradient id=\"bgGrad\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" stop-color=\"#0b0b12\"/><stop offset=\"0.55\" stop-color=\"#0d0d16\"/><stop offset=\"1\" stop-color=\"#120810\"/></linearGradient>")
+    out.push("<radialGradient id=\"glowGrad\" cx=\"0.78\" cy=\"0.18\" r=\"0.65\"><stop offset=\"0\" stop-color=\"${ACCENT}\" stop-opacity=\"0.22\"/><stop offset=\"1\" stop-color=\"${ACCENT}\" stop-opacity=\"0\"/></radialGradient>")
+    out.push("<linearGradient id=\"areaGrad\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"${ACCENT}\" stop-opacity=\"0.52\"/><stop offset=\"0.55\" stop-color=\"${ACCENT}\" stop-opacity=\"0.18\"/><stop offset=\"1\" stop-color=\"${ACCENT}\" stop-opacity=\"0.01\"/></linearGradient>")
+    out.push("<linearGradient id=\"barGrad\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"${ACCENT_HOT}\"/><stop offset=\"1\" stop-color=\"${ACCENT_DIM}\"/></linearGradient>")
+    out.push("<filter id=\"glow\" x=\"-30%\" y=\"-30%\" width=\"160%\" height=\"160%\"><feGaussianBlur stdDeviation=\"6\" result=\"blur\"/><feMerge><feMergeNode in=\"blur\"/><feMergeNode in=\"SourceGraphic\"/></feMerge></filter>")
+    out.push("<filter id=\"softShadow\" x=\"-20%\" y=\"-20%\" width=\"140%\" height=\"140%\"><feDropShadow dx=\"0\" dy=\"10\" stdDeviation=\"14\" flood-color=\"#000000\" flood-opacity=\"0.45\"/></filter>")
+    out.push("</defs>")
+
+    out.push("<rect width=\"${width}\" height=\"${height}\" rx=\"22\" fill=\"url(#bgGrad)\"/>")
+    out.push("<rect width=\"${width}\" height=\"${height}\" rx=\"22\" fill=\"url(#glowGrad)\"/>")
+    out.push("<rect x=\"1\" y=\"1\" width=\"${width - 2}\" height=\"${height - 2}\" rx=\"21\" fill=\"none\" stroke=\"${BORDER}\" stroke-opacity=\"0.9\"/>")
+    out.push("<rect x=\"28\" y=\"24\" width=\"${width - 56}\" height=\"${height - 48}\" rx=\"18\" fill=\"${PANEL}\" fill-opacity=\"0.72\" stroke=\"${BORDER}\" stroke-opacity=\"0.55\"/>")
+
+    if opts.particles { out.push(sparkles(count + 17, width, height, 26)) }
+
+    // Brand header
+    out.push("<g filter=\"url(#softShadow)\">")
+    out.push("<circle cx=\"76\" cy=\"78\" r=\"24\" fill=\"${ACCENT}\" fill-opacity=\"0.14\" stroke=\"${ACCENT}\" stroke-opacity=\"0.6\"/>")
+    out.push("<path d=\"M76 59 C84 69 91 76 91 85 A15 15 0 0 1 61 85 C61 76 68 69 76 59 Z\" fill=\"${ACCENT}\"/>")
+    out.push("<path d=\"M76 69 C80 75 83 79 83 85 A7 7 0 0 1 69 85 C69 79 72 75 76 69 Z\" fill=\"#ffffff\" fill-opacity=\"0.28\"/>")
+    out.push("<text x=\"116\" y=\"72\" fill=\"${TEXT}\" font-size=\"30\" font-weight=\"700\" font-family=\"${FONT}\">${escape_xml(title_text)}</text>")
+    out.push("<text x=\"116\" y=\"98\" fill=\"${MUTED}\" font-size=\"14\" font-family=\"${FONT}\">${escape_xml(subtitle)}</text>")
+    out.push("</g>")
+
+    // Latest count badge (top right)
+    let pill_w: i64 = 172
+    let pill_x: i64 = right - pill_w + 10
+    out.push("<g filter=\"url(#softShadow)\"><rect x=\"${pill_x}\" y=\"42\" width=\"${pill_w}\" height=\"76\" rx=\"18\" fill=\"${PANEL_2}\" stroke=\"${ACCENT}\" stroke-opacity=\"0.55\"/>")
+    out.push("<text x=\"${pill_x + 18}\" y=\"66\" fill=\"${FAINT}\" font-size=\"10\" letter-spacing=\"2\" font-family=\"${FONT}\">LATEST COUNT</text>")
+    out.push("<text x=\"${pill_x + 18}\" y=\"104\" fill=\"${TEXT}\" font-size=\"38\" font-weight=\"700\" font-family=\"${FONT}\">${count}</text>")
+    out.push("<text x=\"${pill_x + pill_w - 16}\" y=\"100\" text-anchor=\"end\" fill=\"${ACCENT_HOT}\" font-size=\"11\" font-family=\"${FONT}\">${latest_text}</text>")
+    out.push("</g>")
+
+    // Legend
+    if has_compare {
+        let mut_lx: i64 = 116
+        let label_a = if series.repo.is_empty() { "primary" } else { series.repo.clone() }
+        out.push(badge_pill(mut_lx, 120, "${label_a} (${count})", ACCENT))
+        mut_lx += 30 + label_a.len().to_i64() * 7 + 12
+        if compare is .Some(other) {
+            let label_b = if other.repo.is_empty() { "compare" } else { other.repo.clone() }
+            out.push(badge_pill(mut_lx, 120, "${label_b} (${other.stars.len()})", COMPARE))
+        }
+    }
+
+    // Grid and axes
+    out.push(grid_lines(y_max, step, left, right, top, bottom, plot_h))
+    out.push(x_axis(series, opts.axis, mut_min, mut_max, left, right, bottom))
+    out.push("<line x1=\"${left}\" y1=\"${top}\" x2=\"${left}\" y2=\"${bottom}\" stroke=\"${MUTED}\" stroke-opacity=\"0.35\" stroke-width=\"1\"/>")
+    out.push("<line x1=\"${left}\" y1=\"${bottom}\" x2=\"${right}\" y2=\"${bottom}\" stroke=\"${MUTED}\" stroke-opacity=\"0.35\" stroke-width=\"1\"/>")
+    out.push("<text x=\"${left}\" y=\"${top - 16}\" fill=\"${MUTED}\" font-size=\"11\" letter-spacing=\"2\" font-family=\"${FONT}\">GITHUB STARS</text>")
+
+    // Primary chart
+    if opts.style is .Bars {
+        out.push(bars_svg(series, mut_min, mut_max, y_max, left, plot_w, top, plot_h, bottom))
+    } else {
+        let pts = series_path(series, opts.axis, mut_min, mut_max, y_max, left, plot_w, top, plot_h)
+        let area = opts.style is .Area || opts.style is .Pulse
+        out.push(line_svg(pts, ACCENT, area, bottom, 4, true))
+        if opts.style is .Pulse {
+            out.push(pulse_rings(pts, count, ACCENT_HOT))
+        }
+        if !pts.is_empty() {
+            out.push(dots_svg(pts, ACCENT_HOT))
+        }
+    }
+
+    // Optional comparison series (always a crisp line overlay)
+    if compare is .Some(other) {
+        if other.stars.len() > 0 {
+            let pts_b = series_path(other, opts.axis, mut_min, mut_max, y_max, left, plot_w, top, plot_h)
+            out.push(line_svg(pts_b, COMPARE, false, bottom, 3, true))
+            out.push(dots_svg(pts_b, COMPARE))
+        }
+    }
+
+    // Footer
+    out.push("<text x=\"${left}\" y=\"${height - 28}\" fill=\"${FAINT}\" font-size=\"11\" letter-spacing=\"1.4\" font-family=\"${FONT}\">GENERATED BY BLOOD-STARS  ·  NATIVE BLOOD 0.0.26  ·  STYLE ${std.text.ascii_upper_str(style_name(opts.style))}</text>")
+    out.push("<text x=\"${right}\" y=\"${height - 28}\" text-anchor=\"end\" fill=\"${FAINT}\" font-size=\"11\" letter-spacing=\"1.4\" font-family=\"${FONT}\">${escape_xml(axis_name(opts.axis).upper())} AXIS</text>")
+    out.push("</svg>\n")
+    out
+}
+
+/// Render a compact shields-style SVG badge. When `rank` is present the value
+/// reads `149 · rank #123`.
+pub fn render_badge(stars: u64, rank: Option<u64>) -> str {
+    let value = if rank is .Some(r) { "${stars} · rank #${r}" } else { "${stars}" }
+    let label = "stars"
+    let label_w: i64 = 54
+    let value_w: i64 = 16 + value.len().to_i64() * 7
+    let total = label_w + value_w
+    let lx = label_w * 5
+    let vx = (label_w + value_w / 2) * 10
+    let aria = "${label}: ${value}"
+    let out = ""
+    out.push("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${total}\" height=\"20\" role=\"img\" aria-label=\"${escape_xml(aria)}\">")
+    out.push("<title>${escape_xml(aria)}</title>")
+    out.push("<linearGradient id=\"s\" x2=\"0\" y2=\"100%\"><stop offset=\"0\" stop-color=\"#ffffff\" stop-opacity=\"0.18\"/><stop offset=\"1\" stop-color=\"#000000\" stop-opacity=\"0.12\"/></linearGradient>")
+    out.push("<clipPath id=\"r\"><rect width=\"${total}\" height=\"20\" rx=\"3\"/></clipPath>")
+    out.push("<g clip-path=\"url(#r)\"><rect width=\"${label_w}\" height=\"20\" fill=\"#3d3d4e\"/><rect x=\"${label_w}\" width=\"${value_w}\" height=\"20\" fill=\"${ACCENT}\"/><rect width=\"${total}\" height=\"20\" fill=\"url(#s)\"/></g>")
+    out.push("<g fill=\"#ffffff\" text-anchor=\"middle\" font-family=\"Verdana, DejaVu Sans, Geneva, sans-serif\" font-size=\"11\">")
+    out.push("<text x=\"${lx}\" y=\"14\" textLength=\"${label_w - 12}\">${label}</text>")
+    out.push("<text x=\"${vx}\" y=\"14\" textLength=\"${value_w - 12}\">${escape_xml(value)}</text>")
+    out.push("</g></svg>\n")
+    out
+}

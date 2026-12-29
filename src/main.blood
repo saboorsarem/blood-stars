@@ -1,0 +1,366 @@
+namespace bloodstars
+
+pub const VERSION: str = "0.1.0"
+const DEFAULT_REPO: str = "saboorsarem/Blood-Office"
+const DEFAULT_CACHE_DIR: str = ".blood-stars-cache"
+
+@derive(Show)
+pub enum AppError {
+    Message { text: str }
+}
+
+fn error_text(err: AppError) -> str {
+    match err {
+        .Message { text } => text.clone()
+    }
+}
+
+fn data_error_text(err: bloodstars.data.DataError) -> str {
+    match err {
+        .BadJson => "malformed JSON"
+        .BadShape => "unsupported star data shape"
+        .BadTimestamp => "invalid timestamp"
+        .Empty => "no star timestamps found"
+    }
+}
+
+fn out_text(text: str) needs { std.sys.Stdio } fails { AppError } {
+    std.sys.Stdio.write_out(std.bytes.of_str(text)) catch {
+        std.sys.IoError { .. } => fail AppError.Message { text: "cannot write to stdout" }
+    }
+}
+
+fn err_text(text: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(text)
+}
+
+fn parent_dir(path: str) -> str {
+    let cut: i64 = -1
+    for i in 0..path.len() {
+        let c = path.byte(i)
+        if c == '/' || c == '\\' { cut = i.to_i64() }
+    }
+    if cut <= 0 { return "" }
+    path[0..cut.to_u64()].clone()
+}
+
+fn write_output(path: str, text: str) needs { std.sys.Fs } fails { AppError } {
+    let parent = parent_dir(path)
+    if !parent.is_empty() {
+        std.sys.Fs.make_dir_all(parent) catch {
+            std.sys.IoError { .. } => fail AppError.Message { text: "cannot create directory ${parent}" }
+        }
+    }
+    std.sys.write_text(path, text) catch {
+        std.sys.IoError { .. } => fail AppError.Message { text: "cannot write ${path}" }
+    }
+}
+
+fn parse_bound(raw: str, end_of_day: bool) -> Option<i64> fails { AppError } {
+    if raw.trim().is_empty() { return .None }
+    let value = bloodstars.timefmt.parse_iso_seconds(raw) catch {
+        bloodstars.timefmt.TimeError.BadIso => fail AppError.Message { text: "invalid date ${raw}; expected YYYY-MM-DD" }
+    }
+    if end_of_day && raw.trim().len() == 10 { return .Some(value + 86399) }
+    .Some(value)
+}
+
+fn filter_optional(opt: Option<bloodstars.data.StarSeries>, from: Option<i64>, to: Option<i64>) -> Option<bloodstars.data.StarSeries> {
+    if opt is .Some(series) {
+        return .Some(bloodstars.data.filter_range(series, from, to))
+    }
+    .None
+}
+
+fn help_text() -> str {
+    r#"blood-stars — native star-history chart generator for Blood projects
+
+USAGE:
+  blood-stars [OPTIONS]
+
+OPTIONS:
+  --repo OWNER/NAME     Repository to chart (default: saboorsarem/Blood-Office)
+  --input PATH          Read star timestamps from a local JSON file instead of fetching
+  --out PATH            Output SVG path, or '-' for stdout (default: star-history.svg)
+  --style STYLE         line | area | bars | pulse (default: area)
+  --axis MODE           date | timeline (default: date)
+  --title TEXT          Chart title (default: repository slug)
+  --compare OWNER/NAME  Overlay a second repository on the same chart
+  --from YYYY-MM-DD     Keep stars on or after this date (UTC)
+  --to YYYY-MM-DD       Keep stars on or before this date (UTC, whole day)
+  --badge PATH          Also write a shields-style SVG stars badge
+  --rank                Add the GitHub stars rank to the badge and JSON
+  --cache-dir DIR       Offline cache directory (default: .blood-stars-cache)
+  --offline             Use only the cached JSON; never call GitHub
+  --no-cache            Do not read or write the cache
+  --no-particles        Disable decorative sparks
+  --json                Print a machine-readable JSON summary to stdout
+  --version             Print version
+  --help, -h            Show this help
+
+EXAMPLES:
+  blood-stars --repo saboorsarem/Blood-Office --out star-history.svg
+  blood-stars --input tests/fixtures/stars.json --style pulse --out pulse.svg
+  blood-stars --repo saboorsarem/Blood-Office --compare owner/other --badge stars.svg
+  blood-stars --repo saboorsarem/Blood-Office --from 2026-12-27 --axis timeline --json
+
+EMBED IN A README:
+  ![Star history](docs/star-history.svg)
+"#
+}
+
+fn build_json(primary: bloodstars.data.StarSeries, source: str, out_path: str, style: bloodstars.render.ChartStyle, axis: bloodstars.render.AxisMode, badge_path: str, rank: Option<u64>, compare_repo: str, compare_count: u64, warning: str) -> str {
+    let count = primary.stars.len()
+    let first = if count > 0 { primary.stars[0] } else { 0 }
+    let last = if count > 0 { primary.stars[count - 1] } else { 0 }
+    let span_days = if count > 0 { (last - first) / 86400 } else { 0 }
+    let s = ""
+    s.push("{\n")
+    s.push("  \"tool\": \"blood-stars\",\n")
+    s.push("  \"version\": \"${VERSION}\",\n")
+    s.push("  \"repo\": \"${bloodstars.data.json_escape(primary.repo)}\",\n")
+    s.push("  \"stars\": ${count},\n")
+    s.push("  \"first_star\": \"${bloodstars.timefmt.format_iso(first)}\",\n")
+    s.push("  \"last_star\": \"${bloodstars.timefmt.format_iso(last)}\",\n")
+    s.push("  \"span_days\": ${span_days},\n")
+    s.push("  \"style\": \"${bloodstars.render.style_name(style)}\",\n")
+    s.push("  \"axis\": \"${bloodstars.render.axis_name(axis)}\",\n")
+    s.push("  \"source\": \"${bloodstars.data.json_escape(source)}\",\n")
+    s.push("  \"out\": \"${bloodstars.data.json_escape(out_path)}\",\n")
+    if badge_path.is_empty() {
+        s.push("  \"badge\": null,\n")
+    } else {
+        s.push("  \"badge\": \"${bloodstars.data.json_escape(badge_path)}\",\n")
+    }
+    if rank is .Some(r) {
+        s.push("  \"rank\": ${r},\n")
+    } else {
+        s.push("  \"rank\": null,\n")
+    }
+    if compare_repo.is_empty() {
+        s.push("  \"compare\": null,\n")
+    } else {
+        s.push("  \"compare\": {\"repo\": \"${bloodstars.data.json_escape(compare_repo)}\", \"stars\": ${compare_count}, \"delta\": ${count.to_i64() - compare_count.to_i64()}},\n")
+    }
+    s.push("  \"warning\": \"${bloodstars.data.json_escape(warning)}\"\n")
+    s.push("}\n")
+    s
+}
+
+fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { AppError } {
+    let repo = DEFAULT_REPO.clone()
+    let repo_given = false
+    let input = ""
+    let out_path = "star-history.svg"
+    let style = bloodstars.render.ChartStyle.Area
+    let axis = bloodstars.render.AxisMode.Date
+    let title = ""
+    let cache_dir = DEFAULT_CACHE_DIR.clone()
+    let offline = false
+    let no_cache = false
+    let json_out = false
+    let badge_path = ""
+    let want_rank = false
+    let compare_repo = ""
+    let from_text = ""
+    let to_text = ""
+    let no_particles = false
+
+    let i = 0
+    while i < args.len() {
+        let a = args[i]
+        if a == "--help" || a == "-h" {
+            out_text(help_text())?
+            return 0
+        } else if a == "--version" {
+            out_text("blood-stars ${VERSION}\n")?
+            return 0
+        } else if a == "--json" {
+            json_out = true
+            i += 1
+        } else if a == "--offline" {
+            offline = true
+            i += 1
+        } else if a == "--no-cache" {
+            no_cache = true
+            i += 1
+        } else if a == "--rank" {
+            want_rank = true
+            i += 1
+        } else if a == "--no-particles" {
+            no_particles = true
+            i += 1
+        } else if a == "--repo" {
+            if i + 1 >= args.len() { fail AppError.Message { text: "--repo needs a value" } }
+            repo = args[i + 1].clone()
+            repo_given = true
+            i += 2
+        } else if a == "--input" {
+            if i + 1 >= args.len() { fail AppError.Message { text: "--input needs a path" } }
+            input = args[i + 1].clone()
+            i += 2
+        } else if a == "--out" {
+            if i + 1 >= args.len() { fail AppError.Message { text: "--out needs a path" } }
+            out_path = args[i + 1].clone()
+            i += 2
+        } else if a == "--style" {
+            if i + 1 >= args.len() { fail AppError.Message { text: "--style needs a value" } }
+            if bloodstars.render.parse_style(args[i + 1]) is .Some(value) {
+                style = value
+            } else {
+                fail AppError.Message { text: "unknown style ${args[i + 1]}; use line, area, bars or pulse" }
+            }
+            i += 2
+        } else if a == "--axis" {
+            if i + 1 >= args.len() { fail AppError.Message { text: "--axis needs a value" } }
+            if bloodstars.render.parse_axis(args[i + 1]) is .Some(value) {
+                axis = value
+            } else {
+                fail AppError.Message { text: "unknown axis ${args[i + 1]}; use date or timeline" }
+            }
+            i += 2
+        } else if a == "--title" {
+            if i + 1 >= args.len() { fail AppError.Message { text: "--title needs a value" } }
+            title = args[i + 1].clone()
+            i += 2
+        } else if a == "--compare" {
+            if i + 1 >= args.len() { fail AppError.Message { text: "--compare needs owner/name" } }
+            compare_repo = args[i + 1].clone()
+            i += 2
+        } else if a == "--from" {
+            if i + 1 >= args.len() { fail AppError.Message { text: "--from needs a date" } }
+            from_text = args[i + 1].clone()
+            i += 2
+        } else if a == "--to" {
+            if i + 1 >= args.len() { fail AppError.Message { text: "--to needs a date" } }
+            to_text = args[i + 1].clone()
+            i += 2
+        } else if a == "--badge" {
+            if i + 1 >= args.len() { fail AppError.Message { text: "--badge needs a path" } }
+            badge_path = args[i + 1].clone()
+            i += 2
+        } else if a == "--cache-dir" {
+            if i + 1 >= args.len() { fail AppError.Message { text: "--cache-dir needs a path" } }
+            cache_dir = args[i + 1].clone()
+            i += 2
+        } else {
+            fail AppError.Message { text: "unknown argument ${a}; run blood-stars --help" }
+        }
+    }
+
+    if out_path == "-" && json_out {
+        fail AppError.Message { text: "--out - cannot be combined with --json" }
+    }
+
+    let primary = bloodstars.data.StarSeries {}
+    let source = ""
+    let warning = ""
+    if !input.is_empty() {
+        let raw = std.sys.Fs.read_text(input) catch {
+            std.sys.IoError { .. } => fail AppError.Message { text: "cannot read ${input}" }
+            std.Malformed { .. } => fail AppError.Message { text: "input is not valid UTF-8: ${input}" }
+        }
+        primary = bloodstars.data.parse_json(raw) catch {
+            err => fail AppError.Message { text: "invalid star data in ${input}: ${data_error_text(err)}" }
+        }
+        source = "input"
+        if primary.repo.is_empty() {
+            if repo_given { primary.repo = repo.clone() } else { primary.repo = "local" }
+        }
+    } else {
+        if !bloodstars.data.valid_repo_slug(repo) {
+            fail AppError.Message { text: "invalid repository slug ${repo}; expected owner/name" }
+        }
+        let load_opts = bloodstars.fetch.LoadOptions { offline: offline, no_cache: no_cache }
+        let loaded = bloodstars.fetch.load_repo(repo, cache_dir, load_opts) catch {
+            err => fail AppError.Message { text: bloodstars.fetch.error_text(err) }
+        }
+        primary = loaded.series
+        source = loaded.source
+        warning = loaded.warning
+    }
+
+    let compare_series: Option<bloodstars.data.StarSeries> = .None
+    let compare_count: u64 = 0
+    if !compare_repo.is_empty() {
+        if !bloodstars.data.valid_repo_slug(compare_repo) {
+            fail AppError.Message { text: "invalid compare slug ${compare_repo}; expected owner/name" }
+        }
+        let load_opts_cmp = bloodstars.fetch.LoadOptions { offline: offline, no_cache: no_cache }
+        let loaded_compare = bloodstars.fetch.load_repo(compare_repo, cache_dir, load_opts_cmp) catch {
+            err => fail AppError.Message { text: "compare: ${bloodstars.fetch.error_text(err)}" }
+        }
+        compare_count = loaded_compare.series.stars.len()
+        compare_series = .Some(loaded_compare.series)
+    }
+
+    let from = parse_bound(from_text, false)?
+    let to = parse_bound(to_text, true)?
+    if from is .Some(f) && to is .Some(t) && f > t {
+        fail AppError.Message { text: "--from is after --to" }
+    }
+    if from is .Some(_) || to is .Some(_) {
+        primary = bloodstars.data.filter_range(primary, from, to)
+        compare_series = filter_optional(compare_series, from, to)
+        if compare_series is .Some(cs) { compare_count = cs.stars.len() }
+    }
+    if primary.stars.is_empty() {
+        fail AppError.Message { text: "no stars in the selected range" }
+    }
+
+    let chart_title = if !title.is_empty() {
+        title.clone()
+    } else if !primary.repo.is_empty() {
+        primary.repo.clone()
+    } else {
+        "Star History"
+    }
+    let opts = bloodstars.render.ChartOptions {
+        style: style
+        axis: axis
+        title: chart_title
+        particles: !no_particles
+    }
+
+    let rank_value: Option<u64> = .None
+    if want_rank {
+        rank_value = bloodstars.fetch.fetch_rank(primary.stars.len())
+    }
+
+    let svg = bloodstars.render.render_svg(primary, compare_series, opts)
+    if out_path == "-" {
+        out_text(svg)?
+    } else {
+        write_output(out_path, svg)?
+    }
+    if !badge_path.is_empty() {
+        let badge = bloodstars.render.render_badge(primary.stars.len(), rank_value)
+        write_output(badge_path, badge)?
+    }
+
+    if json_out {
+        let js = build_json(primary, source, out_path, style, axis, badge_path, rank_value, compare_repo, compare_count, warning)
+        out_text(js)?
+    } else if out_path != "-" {
+        let rank_note = if rank_value is .Some(r) { "  rank #${r}" } else { "" }
+        out_text("blood-stars: wrote ${out_path} (${primary.stars.len()} stars, ${source})${rank_note}\n")?
+    }
+    if !warning.is_empty() {
+        err_text("blood-stars: warning: ${warning}")
+    }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        try {
+            run(args)?
+        } catch {
+            AppError.Message { text } => {
+                err_text("blood-stars: ${text}")
+                1
+            }
+        }
+    }
+}

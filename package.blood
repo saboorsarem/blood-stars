@@ -1,0 +1,7 @@
+Package {
+    name: "bloodstars"
+    version: "0.1.0"
+    entry: "bloodstars.main"
+    toolchain: "0.0.26"
+    src: "src"
+}

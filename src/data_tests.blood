@@ -1,0 +1,58 @@
+namespace bloodstars.data
+
+test "parses GitHub stargazer array" {
+    let text = r#"[{"starred_at":"2026-12-27T10:00:00Z","user":{"login":"a"}},{"starred_at":"2026-12-26T08:00:00Z","user":{"login":"b"}}]"#
+    let series = parse_json(text)?
+    assert series.stars.len() == 2
+    assert series.stars[0] == 1798272000
+    assert series.stars[1] == 1798365600
+}
+
+test "parses cache object and plain timestamp arrays" {
+    let cache = r#"{"repo":"saboorsarem/Blood-Office","fetched_at":"2026-12-30T02:00:00Z","count":3,"stars":["2026-12-26T00:00:00Z","2026-12-27T00:00:00Z","2026-12-28T00:00:00Z"]}"#
+    let series = parse_json(cache)?
+    assert series.repo == "saboorsarem/Blood-Office"
+    assert series.stars.len() == 3
+    let plain = parse_json(r#"["2026-12-27T00:00:00Z", 1798416000]"#)?
+    assert plain.stars.len() == 2
+    assert plain.stars[0] == 1798329600
+    assert plain.stars[1] == 1798416000
+}
+
+test "cache JSON round-trips deterministically" {
+    let series = StarSeries { repo: "a/b", stars: [1798329600, 1798416000] }
+    let text = to_cache_json(series, 1798596697)
+    assert text.contains("\"count\": 2")
+    assert text.contains("\"repo\": \"a/b\"")
+    let back = parse_json(text)?
+    assert back.repo == "a/b"
+    assert back.stars.len() == 2
+    assert back.stars[0] == 1798329600
+    assert to_cache_json(back, 1798596697) == text
+}
+
+test "rejects malformed star data" {
+    assert rejects_json("not json")
+    assert rejects_json(r#"{"repo":"a/b"}"#)
+    assert rejects_json(r#"[{"starred_at":"2026-02-30T00:00:00Z"}]"#)
+    assert rejects_json("[]")
+}
+
+fn rejects_json(text: str) -> bool {
+    let _ok = parse_json(text) catch {
+        DataError.BadJson | DataError.BadShape | DataError.BadTimestamp | DataError.Empty => return true
+    }
+    false
+}
+
+test "filters ranges and validates repo slugs" {
+    let series = StarSeries { repo: "a/b", stars: [100, 200, 300, 400] }
+    let mid = filter_range(series, .Some(150), .Some(350))
+    assert mid.stars.len() == 2
+    assert mid.stars[0] == 200
+    assert mid.stars[1] == 300
+    assert valid_repo_slug("saboorsarem/Blood-Office")
+    assert !valid_repo_slug("no-slash")
+    assert !valid_repo_slug("a/b/c")
+    assert repo_file_stem("saboorsarem/Blood-Office") == "saboorsarem_Blood-Office"
+}

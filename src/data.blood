@@ -1,0 +1,178 @@
+namespace bloodstars.data
+
+/// Star timestamps (Unix seconds, UTC) for one repository.
+pub struct StarSeries {
+    pub repo: str = ""
+    pub stars: Vec<i64> = []
+}
+
+/// Raised when star data JSON is malformed or has an unsupported shape.
+@derive(Copy, Eq, Show)
+pub enum DataError {
+    BadJson
+    BadShape
+    BadTimestamp
+    Empty
+}
+
+fn parse_timestamp(text: str) -> i64 fails { DataError } {
+    bloodstars.timefmt.parse_iso_seconds(text) catch { bloodstars.timefmt.TimeError.BadIso => fail DataError.BadTimestamp }
+}
+
+fn number_to_seconds(value: i64) -> i64 {
+    let v = value
+    if v < 0 { v = -v }
+    if v >= 100_000_000_000 { value / 1000 } else { value }
+}
+
+fn parse_element(elem: std.json.Cursor) -> i64 fails { DataError } {
+    let kind = elem.kind() catch { std.json.Bad { .. } => fail DataError.BadJson }
+    if kind is .Number {
+        let value = elem.as_i64() catch { std.json.Bad { .. } => fail DataError.BadJson }
+        return number_to_seconds(value)
+    }
+    if kind is .Str {
+        let text = elem.as_str() catch { std.json.Bad { .. } => fail DataError.BadJson }
+        let trimmed = text.trim()
+        if trimmed.len() >= 10 && trimmed.byte(4) == '-' {
+            return parse_timestamp(trimmed)?
+        }
+        let value = std.num.parse_i64(trimmed) catch {
+            std.Malformed { .. } | std.Overflow { .. } => fail DataError.BadTimestamp
+        }
+        return number_to_seconds(value)
+    }
+    if kind is .Object {
+        let stamp = elem.opt_str("starred_at") catch { std.json.Bad { .. } => fail DataError.BadJson }
+        if stamp is .Some(text) {
+            return parse_timestamp(text)?
+        }
+        fail DataError.BadShape
+    }
+    fail DataError.BadShape
+}
+
+fn parse_array(array: std.json.Cursor) -> Vec<i64> fails { DataError } {
+    try {
+        let stars = Vec.new<i64>()
+        let it = array
+        while it.next_elem()? is .Some(elem) {
+            stars.push(parse_element(elem)?)
+        }
+        stars
+    } catch {
+        std.json.Bad { .. } => fail DataError.BadJson
+        _ => ?
+    }
+}
+
+/// Parse star data from GitHub's stargazers response, a plain array of ISO
+/// timestamps/epoch seconds, or the cache object written by `to_cache_json`.
+pub fn parse_json(text: str) -> StarSeries fails { DataError } {
+    try {
+        let bytes = std.bytes.of_str(text)
+        let cursor = std.json.Cursor.new(bytes)
+        let kind = cursor.kind()?
+        if kind is .Array {
+            let stars = parse_array(cursor)?
+            if stars.is_empty() { fail DataError.Empty }
+            stars.sort()
+            return StarSeries { repo: "", stars: stars }
+        }
+        if kind is .Object {
+            let repo = cursor.opt_str("repo")? ?? ""
+            let stars_cursor = cursor.opt_field("stars")? ?? fail DataError.BadShape
+            let stars = parse_array(stars_cursor)?
+            if stars.is_empty() { fail DataError.Empty }
+            stars.sort()
+            return StarSeries { repo: repo, stars: stars }
+        }
+        fail DataError.BadShape
+    } catch {
+        std.json.Bad { .. } => fail DataError.BadJson
+        _ => ?
+    }
+}
+
+/// Escape a string for embedding in JSON output.
+pub fn json_escape(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    escape_json_into(mut out, text)
+    out.to_str() ?? ""
+}
+
+fn escape_json_into(mut out: std.bytes.Bytes, text: str) {
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c == '"' {
+            out.push_str("\\\"")
+        } else if c == '\\' {
+            out.push_str("\\\\")
+        } else if c == '\n' {
+            out.push_str("\\n")
+        } else if c == '\r' {
+            out.push_str("\\r")
+        } else if c == '\t' {
+            out.push_str("\\t")
+        } else {
+            out.push_byte(c)
+        }
+    }
+}
+
+/// Serialize a series to the canonical offline cache format.
+pub fn to_cache_json(series: StarSeries, fetched_at: i64) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\n  \"repo\": \"")
+    escape_json_into(mut out, series.repo)
+    out.push_str("\",\n  \"fetched_at\": \"")
+    out.push_str(bloodstars.timefmt.format_iso(fetched_at))
+    out.push_str("\",\n  \"count\": ")
+    out.push_u64(series.stars.len())
+    out.push_str(",\n  \"stars\": [")
+    for i in 0..series.stars.len() {
+        if i > 0 { out.push_str(", ") }
+        out.push_byte('"')
+        out.push_str(bloodstars.timefmt.format_iso(series.stars[i]))
+        out.push_byte('"')
+    }
+    out.push_str("]\n}\n")
+    out.to_str() ?? "{}"
+}
+
+/// Keep only stars whose timestamp lies in the inclusive range.
+pub fn filter_range(series: StarSeries, from: Option<i64>, to: Option<i64>) -> StarSeries {
+    let out = Vec.new<i64>()
+    for t in series.stars {
+        let after = match from { .Some(start) => t >= start, .None => true }
+        let before = match to { .Some(end) => t <= end, .None => true }
+        if after && before { out.push(t) }
+    }
+    StarSeries { repo: series.repo.clone(), stars: out }
+}
+
+/// Validate that a repository slug is `owner/name` with safe characters.
+pub fn valid_repo_slug(slug: str) -> bool {
+    let slash: i64 = -1
+    for i in 0..slug.len() {
+        let c = slug.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.'
+        if c == '/' {
+            if slash >= 0 { return false }
+            slash = i.to_i64()
+        } else if !ok {
+            return false
+        }
+    }
+    slash > 0 && slash.to_u64() + 1 < slug.len()
+}
+
+/// Convert `owner/name` into a cache filename stem.
+pub fn repo_file_stem(slug: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..slug.len() {
+        let c = slug.byte(i)
+        if c == '/' { out.push_byte('_') } else { out.push_byte(c) }
+    }
+    out.to_str() ?? "stars"
+}

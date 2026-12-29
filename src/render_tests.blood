@@ -1,0 +1,82 @@
+namespace bloodstars.render
+
+fn sample_series() -> bloodstars.data.StarSeries {
+    let stars: Vec<i64> = [1798272000, 1798329600, 1798416000, 1798502400, 1798596697]
+    bloodstars.data.StarSeries { repo: "saboorsarem/Blood-Office", stars: stars }
+}
+
+fn sample_options(style: ChartStyle, axis: AxisMode) -> ChartOptions {
+    ChartOptions { style: style, axis: axis, title: "Blood Office" }
+}
+
+test "renders deterministic area SVG with key labels" {
+    let series = sample_series()
+    let opts = sample_options(.Area, .Date)
+    let a = render_svg(series, .None, opts)
+    let b = render_svg(sample_series(), .None, sample_options(.Area, .Date))
+    assert a == b
+    assert a.starts_with("<svg ")
+    assert a.ends_with("</svg>\n")
+    assert a.contains("Blood Office")
+    assert a.contains("saboorsarem/Blood-Office")
+    assert a.contains("5 GitHub stars")
+    assert a.contains("LATEST COUNT")
+    assert a.contains("GITHUB STARS")
+    assert a.contains("DATE (UTC)")
+    assert a.contains("areaGrad")
+    assert a.contains("filter=\"url(#glow)\"")
+    assert !a.contains("NaN")
+}
+
+test "supports line, bars and pulse styles" {
+    let series = sample_series()
+    let line = render_svg(series, .None, sample_options(.Line, .Date))
+    let bars = render_svg(sample_series(), .None, sample_options(.Bars, .Date))
+    let pulse = render_svg(sample_series(), .None, sample_options(.Pulse, .Date))
+    assert line.contains("STYLE LINE")
+    assert bars.contains("barGrad")
+    assert pulse.contains("STYLE PULSE")
+    assert line != bars
+    assert bars != pulse
+    assert pulse.contains("stroke-opacity=\"0.5\"")
+}
+
+test "timeline axis switches labels and geometry" {
+    let series = sample_series()
+    let date = render_svg(series, .None, sample_options(.Area, .Date))
+    let timeline = render_svg(sample_series(), .None, sample_options(.Area, .Timeline))
+    assert timeline.contains("ELAPSED TIMELINE (SINCE FIRST STAR)")
+    assert timeline.contains("TIMELINE AXIS")
+    assert !timeline.contains("DATE (UTC)")
+    assert date != timeline
+}
+
+test "compare overlay draws a second series and legend" {
+    let primary = sample_series()
+    let other_stars: Vec<i64> = [1798329600, 1798416000, 1798596697]
+    let other = bloodstars.data.StarSeries { repo: "owner/other", stars: other_stars }
+    let svg = render_svg(primary, .Some(other), sample_options(.Area, .Date))
+    assert svg.contains("owner/other")
+    assert svg.contains("#4cc9f0")
+    assert svg.contains("saboorsarem/Blood-Office (5)")
+    assert svg.contains("owner/other (3)")
+}
+
+test "badge renders plain and ranked values" {
+    let plain = render_badge(149, .None)
+    assert plain.contains("aria-label=\"stars: 149\"")
+    assert plain.contains(">149</text>")
+    assert !plain.contains("rank")
+    let ranked = render_badge(149, .Some(123))
+    assert ranked.contains("stars: 149 · rank #123")
+    assert ranked.contains(">149 · rank #123</text>")
+}
+
+test "xml special characters are escaped" {
+    let stars: Vec<i64> = [1798272000, 1798329600]
+    let series = bloodstars.data.StarSeries { repo: "a&b/<c>", stars: stars }
+    let opts = ChartOptions { title: "A <B> & \"C\"", style: .Line, axis: .Date }
+    let svg = render_svg(series, .None, opts)
+    assert svg.contains("A &lt;B&gt; &amp; &quot;C&quot;")
+    assert svg.contains("a&amp;b/&lt;c&gt;")
+}

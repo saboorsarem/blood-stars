@@ -1,0 +1,13 @@
+namespace bloodstars.fetch
+
+test "cache paths are deterministic and safe" {
+    assert cache_path(".blood-stars-cache", "saboorsarem/Blood-Office") == ".blood-stars-cache/saboorsarem_Blood-Office.json"
+    assert cache_path("cache", "a/b") == "cache/a_b.json"
+}
+
+test "fetch errors have readable messages" {
+    assert error_text(FetchError.BadRepo).contains("owner/name")
+    assert error_text(FetchError.HttpFailed { message: "HTTP 401" }) == "HTTP 401"
+    assert error_text(FetchError.NoStars).contains("no stars")
+    assert error_text(FetchError.CacheMissing).contains("cached")
+}

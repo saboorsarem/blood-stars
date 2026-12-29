@@ -1,0 +1,161 @@
+namespace bloodstars.timefmt
+
+/// Raised when an ISO-8601 timestamp or date cannot be parsed.
+@derive(Copy, Eq, Show)
+pub enum TimeError {
+    BadIso
+}
+
+const SECONDS_PER_DAY: i64 = 86400
+
+fn parse_digits(text: str, start: u64, count: u64) -> i64 fails { TimeError } {
+    if start + count > text.len() { fail TimeError.BadIso }
+    let value: i64 = 0
+    for i in start..start + count {
+        let c = text.byte(i)
+        if c < '0' || c > '9' { fail TimeError.BadIso }
+        value = value * 10 + (c - '0').to_i64()
+    }
+    value
+}
+
+pub fn is_leap(year: i64) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+}
+
+pub fn days_in_month(year: i64, month: i64) -> i64 {
+    if month == 2 {
+        if is_leap(year) { 29 } else { 28 }
+    } else if month == 4 || month == 6 || month == 9 || month == 11 {
+        30
+    } else {
+        31
+    }
+}
+
+/// Days since 1970-01-01 for a proleptic Gregorian civil date.
+pub fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year }
+    let era = if y >= 0 { y } else { y - 399 } / 400
+    let yoe = y - era * 400
+    let mp = if month > 2 { month - 3 } else { month + 9 }
+    let doy = (153 * mp + 2) / 5 + day - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    era * 146097 + doe - 719468
+}
+
+/// Inverse of `days_from_civil`: returns (year, month, day).
+pub fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z2 = z + 719468
+    let era = if z2 >= 0 { z2 } else { z2 - 146096 } / 146097
+    let doe = z2 - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let y = yoe + era * 400
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    let year = y + if m <= 2 { 1 } else { 0 }
+    (year, m, d)
+}
+
+fn floor_div(a: i64, b: i64) -> i64 {
+    if a >= 0 { a / b } else { -((-a + b - 1) / b) }
+}
+
+/// Parse an ISO-8601 date or timestamp into Unix seconds (UTC).
+/// Accepts `YYYY-MM-DD`, `YYYY-MM-DDTHH:MM:SSZ`, fractional seconds, and
+/// space-separated timestamps. Timezone offsets other than `Z` are rejected.
+pub fn parse_iso_seconds(raw: str) -> i64 fails { TimeError } {
+    let text = raw.trim()
+    if text.len() < 10 { fail TimeError.BadIso }
+    if text.byte(4) != '-' || text.byte(7) != '-' { fail TimeError.BadIso }
+    let year = parse_digits(text, 0, 4)?
+    let month = parse_digits(text, 5, 2)?
+    let day = parse_digits(text, 8, 2)?
+    if month < 1 || month > 12 { fail TimeError.BadIso }
+    if day < 1 || day > days_in_month(year, month) { fail TimeError.BadIso }
+
+    let hour: i64 = 0
+    let minute: i64 = 0
+    let second: i64 = 0
+    if text.len() > 10 {
+        let sep = text.byte(10)
+        if sep != 'T' && sep != 't' && sep != ' ' { fail TimeError.BadIso }
+        if text.len() < 19 { fail TimeError.BadIso }
+        if text.byte(13) != ':' || text.byte(16) != ':' { fail TimeError.BadIso }
+        hour = parse_digits(text, 11, 2)?
+        minute = parse_digits(text, 14, 2)?
+        second = parse_digits(text, 17, 2)?
+        if hour > 23 || minute > 59 || second > 59 { fail TimeError.BadIso }
+        let rest = text[19..text.len()]
+        if !rest.is_empty() {
+            if rest.starts_with(".") {
+                let tail = rest[1..rest.len()]
+                if tail.is_empty() { fail TimeError.BadIso }
+                let mut_i = 0
+                while mut_i < tail.len() {
+                    let c = tail.byte(mut_i)
+                    if c < '0' || c > '9' { break }
+                    mut_i += 1
+                }
+                if mut_i == 0 { fail TimeError.BadIso }
+                let zone = tail[mut_i..tail.len()]
+                if !(zone == "Z" || zone == "z") { fail TimeError.BadIso }
+            } else if !(rest == "Z" || rest == "z") {
+                fail TimeError.BadIso
+            }
+        }
+    }
+    let days = days_from_civil(year, month, day)
+    days * SECONDS_PER_DAY + hour * 3600 + minute * 60 + second
+}
+
+fn pad2(value: i64) -> str {
+    let n = if value < 0 { 0 } else { value }
+    if n < 10 { "0${n}" } else { "${n}" }
+}
+
+fn pad4(value: i64) -> str {
+    let n = if value < 0 { 0 } else { value }
+    if n < 10 { "000${n}" } else if n < 100 { "00${n}" } else if n < 1000 { "0${n}" } else { "${n}" }
+}
+
+/// Split Unix seconds into a UTC civil date and time-of-day seconds.
+pub fn split_seconds(seconds: i64) -> (i64, i64, i64, i64, i64, i64) {
+    let days = floor_div(seconds, SECONDS_PER_DAY)
+    let rem = seconds - days * SECONDS_PER_DAY
+    let (y, m, d) = civil_from_days(days)
+    let hour = rem / 3600
+    let minute = (rem % 3600) / 60
+    let second = rem % 60
+    (y, m, d, hour, minute, second)
+}
+
+/// Format Unix seconds as `YYYY-MM-DD` (UTC).
+pub fn format_date(seconds: i64) -> str {
+    let (y, m, d, _h, _mi, _s) = split_seconds(seconds)
+    "${pad4(y)}-${pad2(m)}-${pad2(d)}"
+}
+
+/// Format Unix seconds as `YYYY-MM-DDTHH:MM:SSZ` (UTC).
+pub fn format_iso(seconds: i64) -> str {
+    let (y, m, d, h, mi, s) = split_seconds(seconds)
+    "${pad4(y)}-${pad2(m)}-${pad2(d)}T${pad2(h)}:${pad2(mi)}:${pad2(s)}Z"
+}
+
+/// Format Unix seconds as `Mon DD` (UTC) for a compact chart axis.
+pub fn format_month_day(seconds: i64) -> str {
+    let (_y, m, d, _h, _mi, _s) = split_seconds(seconds)
+    let names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    let idx = if m >= 1 && m <= 12 { (m - 1).to_u64() } else { 0 }
+    "${names[idx]} ${pad2(d)}"
+}
+
+/// Format Unix seconds as `Mon DD HH:MM` (UTC) for short spans.
+pub fn format_month_day_time(seconds: i64) -> str {
+    let (_y, m, d, h, mi, _s) = split_seconds(seconds)
+    let names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    let idx = if m >= 1 && m <= 12 { (m - 1).to_u64() } else { 0 }
+    "${names[idx]} ${pad2(d)} ${pad2(h)}:${pad2(mi)}"
+}

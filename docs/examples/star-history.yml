@@ -1,0 +1,48 @@
+# Example: refresh a star-history chart in your own repository every day.
+# Copy this file to .github/workflows/star-history.yml and adjust paths.
+name: Star history
+
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download blood-stars v0.1.0
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/blood-stars \
+            "https://github.com/saboorsarem/blood-stars/releases/download/v0.1.0/blood-stars-linux-x86_64"
+          chmod +x /tmp/blood-stars
+
+      - name: Regenerate chart and badge
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          /tmp/blood-stars --repo "$GITHUB_REPOSITORY" \
+            --title "Star History" \
+            --out docs/star-history.svg \
+            --badge docs/stars-badge.svg
+
+      - name: Commit if changed
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/star-history.svg docs/stars-badge.svg
+          if git diff --cached --quiet; then
+            echo "Star history is already up to date."
+            exit 0
+          fi
+          git commit -m "docs: refresh star history [skip ci]"
+          git push

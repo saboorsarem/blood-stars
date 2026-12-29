@@ -1,0 +1,97 @@
+name: Windows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  BLOOD_VERSION: 0.0.26
+
+jobs:
+  windows:
+    name: Windows x64 (check, lint, test, build, integration)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Cache Blood toolchain
+        id: blood-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/AppData/Local/Programs/Blood
+          key: blood-${{ runner.os }}-${{ runner.arch }}-${{ env.BLOOD_VERSION }}
+
+      - name: Install Blood ${{ env.BLOOD_VERSION }}
+        if: steps.blood-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          for ($i = 1; $i -le 4; $i++) {
+            try {
+              Invoke-WebRequest -Uri "https://raw.githubusercontent.com/anomalyco/blood/v$env:BLOOD_VERSION/tools/install/install.ps1" -OutFile install.ps1 -ErrorAction Stop
+              break
+            } catch {
+              if ($i -eq 4) { throw }
+              Start-Sleep -Seconds 10
+            }
+          }
+          & ./install.ps1 -Version $env:BLOOD_VERSION
+
+      - name: Add Blood and LLVM to PATH
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "$LOCALAPPDATA/Programs/Blood/bin" >> "$GITHUB_PATH"
+          if [ -x "/c/Program Files/LLVM/bin/clang.exe" ]; then
+            echo "C:/Program Files/LLVM/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Lock, type-check, lint and test
+        shell: bash
+        run: |
+          set -euo pipefail
+          blood --version
+          clang --version || true
+          blood pkg lock
+          blood check
+          blood lint src/
+          blood test --engine vm --all-reaching
+
+      - name: Build native Windows binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          blood build bloodstars.main -o blood-stars.exe
+          ls -lh blood-stars.exe
+
+      - name: Integration test
+        shell: bash
+        run: bash tests/integration.sh ./blood-stars.exe
+
+      - name: Live GitHub fetch check
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BLOOD_STARS_LIVE_TEST: "1"
+        run: bash tests/integration.sh ./blood-stars.exe
+
+      - name: Upload Windows binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: blood-stars-windows-x86_64
+          path: blood-stars.exe
+          if-no-files-found: error
+          retention-days: 14
