@@ -6,7 +6,9 @@ All notable changes to `blood-stars` are documented here. The format follows
 
 ## [Unreleased]
 
-Work toward v0.2.0; version stays `0.1.0` until that release is cut.
+Work toward v0.2.0; the version string stays `0.1.0` until that release is cut.
+This is the next release path: the endpoint, the renderer additions and the
+site section ship together, after CI is green and the release is approved.
 
 ### Added
 
@@ -41,9 +43,16 @@ Work toward v0.2.0; version stays `0.1.0` until that release is cut.
   TTL/eviction, JSON summary and the HTTP envelope, plus an HTTP section in
   `tests/integration.sh` that drives the real server over a loopback socket.
 
-## [0.1.0] — 2026-12-30
+## [0.1.0] — 2026-12-30 (release withdrawn)
 
-First public release. Pure Blood 0.0.26, zero FFI, zero external packages.
+**The `v0.1.0` GitHub release and tag were deleted on 2026-12-30.** The build
+shipped the CLI only, and its Windows binary did not run on Windows. The web
+endpoint (`blood-stars --serve`, `GET /v1/chart`) is the next release path; it
+ships as `0.2.0` once CI is green and reviewed. Nothing from this list is
+retracted — only the published artifacts are gone, and the CLI stays in the
+codebase.
+
+Pure Blood 0.0.26, zero FFI, zero external packages.
 
 ### Added
 

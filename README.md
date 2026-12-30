@@ -7,7 +7,7 @@ writes a README-ready `star-history.svg` plus an optional `stars` badge.
 
 ![Blood Office star history](docs/star-history.svg)
 
-The chart above is a real v0.1.0 output for `saboorsarem/Blood-Office`
+The chart above is a real blood-stars output for `saboorsarem/Blood-Office`
 (149 stars, generated from GitHub stargazer data on 2026-12-30).
 
 ## Why blood-stars
@@ -57,7 +57,14 @@ blood test --engine vm --all-reaching
 blood build bloodstars.main -o blood-stars
 ```
 
-Release binaries are attached to [v0.1.0](https://github.com/saboorsarem/blood-stars/releases/tag/v0.1.0):
+> **Release status:** the `v0.1.0` GitHub release and tag were removed (2026-12-30).
+> That build shipped the CLI only, and its Windows binary did not run on
+> Windows. The next release is the web endpoint described under
+> [Use it on your website](#use-it-on-your-website) — version `0.2.0`, cut only
+> after CI is green. There are no published binaries or tags right now; build
+> from source with the commands above, or wait for the endpoint release.
+
+The `0.1.0` release contained:
 
 | Asset | Description |
 |---|---|

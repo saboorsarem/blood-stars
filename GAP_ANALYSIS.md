@@ -1,4 +1,4 @@
-# Gap analysis — blood-stars v0.1.0
+# Gap analysis — blood-stars (0.1.0 in `package.blood`, v0.2.0 pending)
 
 This document records what is implemented, what is deferred, and what is
 blocked by constraints. It is intentionally blunt: no feature is claimed unless
@@ -37,7 +37,8 @@ it is implemented and tested.
 | Lint 0 warnings | Done | `blood lint src/` reports `0 lint findings` |
 | CI Linux | Done | `.github/workflows/linux.yml` (check, lint, test, build, offline integration) |
 | CI Windows | Done | `.github/workflows/windows.yml` (check, lint, test, build, offline integration) |
-| Release v0.1.0 | Done | Tag `v0.1.0`; release workflow publishes Windows/Linux binaries, sample SVG, badge, `SHA256SUMS.txt` |
+| Release v0.1.0 | Withdrawn | GitHub release and tag deleted 2026-12-30: the CLI-only build's Windows binary did not run on Windows. The release workflow still exists for the next tag |
+| Next release (v0.2.0) | Pending | Web endpoint first: `--serve`, `GET /v1/chart`, renderer themes/legend/log scale, site section. Cut only after CI is green and the release is approved |
 | Real chart for saboorsarem/Blood-Office | Done | `docs/star-history.svg`, 149 stars, first `2026-12-26T21:56:14Z`, last `2026-12-29T22:45:26Z` |
 | Pure Blood, no C/Rust/TS/Node/FFI | Done for tool code | Only `.blood` sources in `src/`; shell script only runs CLI + Python validation |
 | MIT license | Done | `LICENSE` |
