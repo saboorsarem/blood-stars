@@ -4,11 +4,15 @@ All notable changes to `blood-stars` are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0] — 2026-12-30
 
-Work toward v0.2.0; the version string stays `0.1.0` until that release is cut.
-This is the next release path: the endpoint, the renderer additions and the
-site section ship together, after CI is green and the release is approved.
+Web-first release: the live chart endpoint, the renderer additions that back it,
+and the documentation for self-hosting it. The withdrawn `0.1.0` artifacts stay
+unpublished; the CLI ships inside this release.
+
+PNG rasterization remains **blocked** (see
+[GAP_ANALYSIS.md](GAP_ANALYSIS.md)) — the endpoint serves SVG and JSON only, and
+no deployment URL is claimed: point the embed snippets at your own host.
 
 ### Added
 
@@ -32,7 +36,8 @@ site section ship together, after CI is green and the release is approved.
 - Response caching: 10-minute in-memory cache (128 entries, configurable), the
   existing on-disk star cache, and `Cache-Control: public, max-age=300` with
   permissive CORS headers.
-- A live chart generator section (`#live-chart`) on the project website with
+- A companion live chart generator section (`#live-chart`) for the project website
+  (kept in the site repository, not in this one) with
   repo rows, every endpoint control, live preview, JSON summary, copy buttons
   for `<img>`/Markdown/`<picture>` snippets, JSON/CSV download, and a share
   link. The PNG button stays disabled and is labelled as not implemented.

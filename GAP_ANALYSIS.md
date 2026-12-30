@@ -1,4 +1,4 @@
-# Gap analysis — blood-stars (0.1.0 in `package.blood`, v0.2.0 pending)
+# Gap analysis — blood-stars v0.2.0 (web-first)
 
 This document records what is implemented, what is deferred, and what is
 blocked by constraints. It is intentionally blunt: no feature is claimed unless
@@ -38,7 +38,7 @@ it is implemented and tested.
 | CI Linux | Done | `.github/workflows/linux.yml` (check, lint, test, build, offline integration) |
 | CI Windows | Done | `.github/workflows/windows.yml` (check, lint, test, build, offline integration) |
 | Release v0.1.0 | Withdrawn | GitHub release and tag deleted 2026-12-30: the CLI-only build's Windows binary did not run on Windows. The release workflow still exists for the next tag |
-| Next release (v0.2.0) | Pending | Web endpoint first: `--serve`, `GET /v1/chart`, renderer themes/legend/log scale, site section. Cut only after CI is green and the release is approved |
+| Release v0.2.0 | Done | Web endpoint first: `--serve`, `GET /v1/chart`, renderer themes/legend/log scale, endpoint docs. Tag `v0.2.0`; release assets built by `.github/workflows/release.yml` |
 | Real chart for saboorsarem/Blood-Office | Done | `docs/star-history.svg`, 149 stars, first `2026-12-26T21:56:14Z`, last `2026-12-29T22:45:26Z` |
 | Pure Blood, no C/Rust/TS/Node/FFI | Done for tool code | Only `.blood` sources in `src/`; shell script only runs CLI + Python validation |
 | MIT license | Done | `LICENSE` |
@@ -73,7 +73,7 @@ it is implemented and tested.
   52646919371, 2026-12-30). Local gates are `blood check`,
   `blood lint src/` (0 findings) and the 27 VM tests.
 
-## Deferred / not implemented in v0.1.0
+## Deferred / not implemented in v0.2.0
 
 ### PNG rasterization (optional in the brief)
 
@@ -81,7 +81,7 @@ it is implemented and tested.
 - **Why:** A pure-Blood rasterizer would need scanline polygon filling for
   lines/areas/bars, glow approximation, text rasterization (font glyphs), a
   deflate/zlib encoder, and PNG CRC/Adler32 chunk writing. That is a substantial
-  subsystem; v0.1.0 prioritizes a reliable, embeddable SVG and a clean CLI.
+  subsystem; v0.2.0 prioritizes the live endpoint and a reliable, embeddable SVG.
 - **Feasibility:** Yes, feasible in pure Blood later (`std.compress` provides
   deflate building blocks; PNG chunk/CRC code is small). It is deferred, not
   blocked by the language.
@@ -95,7 +95,7 @@ it is implemented and tested.
   FFI shims). The brief's hard rule says pure Blood, no FFI. Shipping a preview
   window would violate that rule or require a second FFI-enabled package.
 - **Classification:** Blocked by the zero-FFI constraint. The SVG's static
-  pulse/glow style is the visual showcase in v0.1.0.
+  pulse/glow style is the visual showcase.
 
 ### Animated SVG / CSS/SMIL effects
 
@@ -108,7 +108,7 @@ it is implemented and tested.
 ### Arbitrary custom themes / logo input
 
 - **Status:** Not implemented. The theme is the Blood identity (dark + red).
-- **Why:** Scope control for v0.1.0. The renderer is structured with theme
+- **Why:** Scope control. The renderer is structured with theme
   constants in `src/render.blood`, so a `--theme` option is a small follow-up.
 
 ### Live fetch without external tools
@@ -149,7 +149,7 @@ it is implemented and tested.
 - **Status:** Two series max (primary + `--compare`). More would need a legend
   layout and palette extension; deferred.
 
-## Verification checklist (v0.1.0)
+## Verification checklist (v0.2.0)
 
 - `blood check` — ok
 - `blood lint src/` — `0 lint findings`

@@ -40,7 +40,7 @@ fn token() -> str needs { std.sys.Env, std.sys.Process } {
 
 fn curl_command(url: str, accept: str, auth: str) -> std.sys.Command {
     let cmd = std.sys.command("curl")
-    let args: Vec<str> = ["-sS", "-f", "--max-time", "30", "-H", "User-Agent: blood-stars/0.1.0"]
+    let args: Vec<str> = ["-sS", "-f", "--max-time", "30", "-H", "User-Agent: blood-stars/0.2.0"]
     if !accept.is_empty() { args.push("-H"); args.push("Accept: ${accept}") }
     if !auth.is_empty() { args.push("-H"); args.push("Authorization: Bearer ${auth}") }
     args.push(url.clone())

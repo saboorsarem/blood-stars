@@ -43,7 +43,7 @@ The chart above is a real blood-stars output for `saboorsarem/Blood-Office`
 | Badge SVG (`--badge`, optional `--rank`) | Yes |
 | JSON summary (`--json`) | Yes |
 | Deterministic output | Yes |
-| Native window preview / PNG rasterizer | Not in v0.1.0 — see [GAP_ANALYSIS.md](GAP_ANALYSIS.md) |
+| Native window preview / PNG rasterizer | Blocked — see [GAP_ANALYSIS.md](GAP_ANALYSIS.md) |
 
 ## Install / build
 
@@ -57,22 +57,23 @@ blood test --engine vm --all-reaching
 blood build bloodstars.main -o blood-stars
 ```
 
-> **Release status:** the `v0.1.0` GitHub release and tag were removed (2026-12-30).
-> That build shipped the CLI only, and its Windows binary did not run on
-> Windows. The next release is the web endpoint described under
-> [Use it on your website](#use-it-on-your-website) — version `0.2.0`, cut only
-> after CI is green. There are no published binaries or tags right now; build
-> from source with the commands above, or wait for the endpoint release.
-
-The `0.1.0` release contained:
+> **Release status:** the `v0.1.0` release and tag were removed (2026-12-30) —
+> that build shipped the CLI only and its Windows binary did not run on Windows.
+> `v0.2.0` is the web-first release: the same CLI plus the live endpoint
+> described under [Use it on your website](#use-it-on-your-website).
+> The release workflow attaches these assets:
 
 | Asset | Description |
 |---|---|
-| `blood-stars-windows-x86_64.exe` | Windows x64 CLI |
-| `blood-stars-linux-x86_64` | Linux x86-64 CLI |
+| `blood-stars-linux-x86_64` | Linux x86-64 binary (CLI + `--serve`) |
+| `blood-stars-windows-x86_64.exe` | Windows x64 binary (CLI + `--serve`) |
 | `star-history.svg` | Sample chart for `saboorsarem/Blood-Office` |
-| `stars-badge.svg` | Sample `stars: 149` badge |
+| `stars-badge.svg` | Sample `stars: N` badge |
+| `README.md`, `LICENSE`, `CHANGELOG.md` | Documentation shipped with the release |
 | `SHA256SUMS.txt` | SHA-256 checksums for all assets |
+
+No deployment is claimed: `--serve` binds `127.0.0.1` by default and the embed
+snippets below use a placeholder host you replace with your own.
 
 ## Usage
 
@@ -123,7 +124,7 @@ blood-stars --repo saboorsarem/Blood-Office --offline --json
 | `--port N` | Port for `--serve` (default `8787`) |
 | `--host ADDR` | IPv4 address to bind for `--serve` (default `127.0.0.1`) |
 | `--cache-ttl SECONDS` | In-memory response cache TTL for `--serve` (default `600`) |
-| `--version` | Print `blood-stars 0.1.0` |
+| `--version` | Print `blood-stars 0.2.0` |
 | `--help`, `-h` | Show help |
 
 Exit codes: `0` success, `1` runtime/input error, `2` is not used.
@@ -224,7 +225,7 @@ blood-stars --serve --port 8787 --cache-dir .blood-stars-cache
 | Route | Result |
 |---|---|
 | `GET /v1/chart` (alias `GET /chart`) | Chart SVG (`format=svg`, default) or JSON summary (`format=json`) |
-| `GET /health`, `GET /` | `{"status": "ok", "service": "blood-stars", "version": "0.1.0"}` |
+| `GET /health`, `GET /` | `{"status": "ok", "service": "blood-stars", "version": "0.2.0"}` |
 
 Query parameters:
 
