@@ -1,11 +1,12 @@
-<h1 align="center">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/icon-128.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/icon-light-128.png">
-    <img src="docs/assets/icon-128.png" width="56" height="56" alt="">
+    <img src="docs/assets/icon-128.png" width="72" height="72" alt="blood-stars">
   </picture>
-  blood-stars
-</h1>
+</p>
+
+<h1 align="center">blood-stars</h1>
 
 <p align="center">
   <img src="docs/assets/badges/version.svg" alt="release v0.2.0">
