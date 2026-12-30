@@ -64,13 +64,14 @@ it is implemented and tested.
   faster and the markers simply do not appear (the chart still renders).
 
 ### Local verification of the endpoint
-- **Status:** Environment-limited on the development laptop. Blood binaries need
+- **Status:** Verified in CI, not on the development laptop. Blood binaries need
   Clang 16+, which is not installed locally (WSL has no clang and no sudo), and
   the VM test engine refuses real socket host effects ("host effects require
-  native execution"). The endpoint is therefore proven by
-  `tests/integration.sh` section 8, which runs on both CI workflows against the
-  built binary; local gates are `blood check`, `blood lint src/` (0 findings)
-  and the 27 VM tests.
+  native execution"). CI runs `tests/integration.sh` section 8 against the built
+  binary, and both workflows report `ok - HTTP endpoint` plus `27 passed,
+  0 failed` and `0 lint findings` (Linux run 52646919510, Windows run
+  52646919371, 2026-12-30). Local gates are `blood check`,
+  `blood lint src/` (0 findings) and the 27 VM tests.
 
 ## Deferred / not implemented in v0.1.0
 
