@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="69" height="20" role="img" aria-label="ffi: none">
+  <title>ffi: none</title>
+  <rect width="69" height="20" rx="3" fill="#3d4250"/>
+  <rect x="31" width="38" height="20" rx="3" fill="#3d4250"/>
+  <rect x="31" width="4" height="20" fill="#3d4250"/>
+  <g fill="#ffffff" font-family="Segoe UI, Inter, DejaVu Sans, Verdana, Geneva, sans-serif" font-size="11" text-anchor="middle">
+    <text x="16" y="14">ffi</text>
+    <text x="50" y="14">none</text>
+  </g>
+</svg>

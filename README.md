@@ -1,42 +1,76 @@
 # blood-stars
 
-**A native, zero-FFI star-history chart generator written in Blood 0.0.26.**
-It turns real GitHub stargazer timestamps into a clean SVG chart, either from the
-command line or from its own built-in HTTP endpoint (`GET /v1/chart`).
+<p align="center">
+  <img src="docs/assets/logo.svg" alt="blood-stars" width="620">
+</p>
 
-![Blood Office star history](docs/star-history.svg)
+<p align="center">
+  <img src="docs/assets/badges/version.svg" alt="release v0.2.0">
+  <img src="docs/assets/badges/license.svg" alt="license MIT">
+  <img src="docs/assets/badges/blood.svg" alt="written in Blood 0.0.26">
+  <img src="docs/assets/badges/tests.svg" alt="32 VM tests passing">
+  <img src="docs/assets/badges/endpoint.svg" alt="HTTP endpoint GET /v1/chart">
+  <img src="docs/assets/badges/ffi.svg" alt="no FFI">
+</p>
 
-*Real output for `saboorsarem/Blood-Office` — 149 stars, generated from GitHub
-stargazer data on 2026-12-30.*
+<p align="center">
+  <b>Native, zero-FFI star-history charts for GitHub repositories — written in Blood.</b><br>
+  One binary: a CLI that writes SVG, and a live <code>GET /v1/chart</code> endpoint you can embed in an
+  <code>&lt;img&gt;</code> tag.
+</p>
+
+<p align="center">
+  <img src="docs/star-history.svg" alt="Blood Office star history" width="900">
+</p>
+
+<p align="center"><sub>Real output for <code>saboorsarem/Blood-Office</code> — 149 stars, generated from GitHub stargazer data on 2026-12-30.</sub></p>
+
+## Contents
+
+- [Quick start](#quick-start)
+- [What it does](#what-it-does)
+- [Why blood-stars](#why-blood-stars)
+- [How it works](#how-it-works)
+- [Features](#features)
+- [Install / build](#install--build)
+- [Usage](#usage) · [Options](#options) · [Styles and themes](#styles-and-themes)
+- [GitHub API authentication](#github-api-authentication)
+- [Input JSON formats](#input-json-formats)
+- [Embedding in a README](#embedding-in-a-readme)
+- [Use it on your website](#use-it-on-your-website) (endpoint reference, snippets, deployment)
+- [Testing](#testing) · [Architecture](#architecture) · [Limitations and roadmap](#limitations-and-roadmap) · [License](#license)
 
 ## Quick start
 
 ```sh
-# Build (Blood 0.0.26 + Clang 16+)
+# Build (Blood 0.0.26 + Clang 16+, needs the curl binary at runtime for live fetches)
+blood check && blood lint src/ && blood test --engine vm --all-reaching
 blood build bloodstars.main -o blood-stars
 
-# 1. Chart file for a README
+# 1. A chart file for a README
 blood-stars --repo saboorsarem/Blood-Office --out star-history.svg
 
-# 2. Live endpoint for a website
+# 2. The live endpoint for a website
 blood-stars --serve --port 8787 --cache-dir .blood-stars-cache
 # <img src="http://127.0.0.1:8787/v1/chart?repo=saboorsarem/Blood-Office">
 ```
 
-Two ways to use the same binary: the [CLI](#usage) writes SVG/JSON files, and the
-[live endpoint](#use-it-on-your-website) answers HTTP for `<img>` tags.
+Two ways to use the same binary: the [CLI](#usage) writes SVG/JSON files, the
+[live endpoint](#use-it-on-your-website) answers HTTP for `<img>` tags. Both
+share one renderer, one cache format and one data parser.
 
 ## What it does
 
 | | |
 |---|---|
-| **Charts** | Cumulative star history from real `starred_at` timestamps, drawn as one minimal layout in four styles: `line`, `area` (default), `bars`, `pulse` |
-| **Look** | One title, one subtitle, one large latest-count value, 3–5 hairline gridlines, five date labels, a red accent line and one end dot. No decorations; themes `blood` (default), `dark`, `light` |
+| **Charts** | Cumulative star history from real `starred_at` timestamps, drawn in four styles: `line`, `area` (default), `bars`, `pulse` |
+| **Look** | One title, one subtitle, one large latest-count value, 3–5 hairline gridlines, five date labels, a red accent line and one end dot — nothing decorative |
+| **Themes** | `blood` (default), `dark` (indigo), `light` — the same layout repainted, so light and dark README embeds both stay legible |
 | **Axes** | UTC dates, or an elapsed timeline (`+Nh` / `D+N`) since the first star; optional log scale |
 | **Overlays** | Several repositories on one chart (CLI `--compare`, endpoint `repo=...&repo=...`, up to 8) with a compact legend |
-| **Extras** | Release-date markers, inclusive `--from`/`--to` windows, shields-style `stars: N` badge (optional approximate rank), JSON summary |
+| **Extras** | Release-date markers, inclusive `--from`/`--to` windows, shields-style `stars: N` badge with optional rank, JSON summary |
 | **Data** | Live from the GitHub REST API through system `curl` + a token, a local JSON file, or the on-disk cache (`--offline`) |
-| **Endpoint** | `blood-stars --serve`: `GET /v1/chart` (SVG or JSON), `GET /health`, CORS, 10-minute response cache, JSON error bodies with real HTTP statuses |
+| **Endpoint** | `blood-stars --serve`: `GET /v1/chart` (SVG or JSON), `GET /health`, CORS, 10-minute response cache, JSON errors with real HTTP statuses |
 | **Code** | Pure Blood: parsing, date math, layout, SVG serialization, query handling, HTTP server, caching, tests. No Rust, TypeScript, Node, Python runtime, browser, Electron or FFI |
 
 ## Why blood-stars
@@ -44,15 +78,15 @@ Two ways to use the same binary: the [CLI](#usage) writes SVG/JSON files, and th
 - **Pure Blood implementation** — every source file in `src/` is `.blood`;
   `package.lock` has zero dependencies.
 - **Deterministic SVG** — the same data always produces byte-identical output,
-  checked by tests and by a byte-for-byte compare in the integration suite.
+  checked by VM tests and a byte-for-byte compare in the integration suite.
 - **Embeds anywhere** — one static SVG with explicit `width`/`height`/`viewBox`,
-  or one `<img>` URL against your own `--serve` instance. No JavaScript
-  required on the page.
+  or one `<img>` URL against your own `--serve` instance. No JavaScript needed
+  on the page.
 - **Honest about the data** — the curve comes from actual stargazer timestamps;
   totals, date range and the latest count are all derived from them.
 - **Works offline** — fetched star data is cached as JSON; `--input` reads a
-  local fixture; `--offline` never touches the network, and
-  `--serve --offline` answers HTTP from the cache alone.
+  local fixture; `--offline` never touches the network, and `--serve --offline`
+  answers HTTP from the cache alone.
 
 ## How it works
 
@@ -69,7 +103,8 @@ cache file ─► read_cache            ─┘                                  
 - `src/fetch.blood`, `src/data.blood`, `src/timefmt.blood` — GitHub fetch,
   cache, JSON parsing, civil date math.
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the details.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the request path, cache
+layers, error model and layout coordinates.
 
 ## Features
 
@@ -91,7 +126,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the details.
 | JSON summary (`--json`) | Yes |
 | Live HTTP endpoint (`--serve`, `GET /v1/chart`) | Yes |
 | Deterministic output | Yes |
-| Minimal chart design | One layout for every style; no decorative particles, glows or panel gradients (default `area` is built for README embeds, light and dark) |
+| Minimal chart design | One layout for every style; no decorative particles, glows or panel gradients |
 | Native window preview / PNG rasterizer | Blocked — see [GAP_ANALYSIS.md](GAP_ANALYSIS.md) |
 
 ## Install / build
@@ -177,7 +212,7 @@ blood-stars --repo saboorsarem/Blood-Office --offline --json
 
 Exit codes: `0` success, `1` runtime/input error, `2` is not used.
 
-### Styles
+### Styles and themes
 
 All four styles share one minimal layout: a single title, a subtle subtitle, one
 large value (the latest star count), three or four light horizontal gridlines,
@@ -191,6 +226,21 @@ glow filters, no gradient panels — just the data line in the blood-red accent.
 Timeline axis example:
 
 <img src="docs/assets/style-timeline.svg" width="820" alt="timeline axis">
+
+Themes (same data, same layout):
+
+| blood (default) | dark | light |
+|---|---|---|
+| <img src="docs/star-history.svg" width="260" alt="blood theme"> | <img src="docs/assets/theme-dark.svg" width="260" alt="dark theme"> | <img src="docs/assets/theme-light.svg" width="260" alt="light theme"> |
+
+Overlay of two repositories with the log scale on:
+
+<img src="docs/assets/preview-overlay.svg" width="820" alt="two repository overlay on a log scale">
+
+Design tokens: background `#0a0a10`, text `#f5f6fa`, muted `#9aa3b8`, faint
+`#6c7488`, accent `#e11d3a`, overlay series `#4cc9f0` / `#f5a524` / `#a855f7` /
+`#22c55e` / `#f472b6` / `#38bdf8`. Only the CLI writes charts; the endpoint adds
+`theme`, `legend`, `logscale` and `releases` as query parameters.
 
 ## GitHub API authentication
 

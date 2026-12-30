@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="94" height="20" role="img" aria-label="blood: 0.0.26">
+  <title>blood: 0.0.26</title>
+  <rect width="94" height="20" rx="3" fill="#3d4250"/>
+  <rect x="44" width="50" height="20" rx="3" fill="#e11d3a"/>
+  <rect x="44" width="4" height="20" fill="#e11d3a"/>
+  <g fill="#ffffff" font-family="Segoe UI, Inter, DejaVu Sans, Verdana, Geneva, sans-serif" font-size="11" text-anchor="middle">
+    <text x="22" y="14">blood</text>
+    <text x="69" y="14">0.0.26</text>
+  </g>
+</svg>
