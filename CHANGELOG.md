@@ -4,6 +4,36 @@ All notable changes to `blood-stars` are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Minimal chart redesign: one shared layout for all four styles — a single
+  title, a subtle subtitle, one large latest-count value, three to five light
+  horizontal gridlines, five small x labels, a hairline baseline and one end
+  dot per series. Removed the decorative sparkles, glow and drop-shadow
+  filters, the gradient background and panel, the framed count pill, and the
+  axis caption rows.
+- `pulse` is now the accent line with a single ring around the last point, and
+  `bars` draws up to 24 flat accent bars with no gradient or highlight strip.
+- The legend is a flat dot-and-label row, drawn only when more than one series
+  is present, and sits between the subtitle and the plot (or in a bottom
+  corner when asked).
+- Logarithmic scaling now uses an interpolated log2 mapping, so intermediate
+  values land between the powers-of-ten grid lines instead of pinning to the top.
+- `--no-particles` is still accepted but no longer changes the output.
+
+### Added
+
+- Deployment guide in the README: systemd, Docker/PaaS and LAN-plus-tunnel
+  self-hosting for `blood-stars --serve`, plus the two honest edge options
+  (CDN in front of a self-hosted origin, or pre-rendering SVG files with the
+  CLI in CI). Edge function hosting itself is recorded as blocked.
+- Five more VM tests (32 total) covering the minimal layout, legend visibility
+  and position, log grid, release markers and theme repaint.
+- Regenerated `docs/star-history.svg`, `docs/stars-badge.svg` and the four
+  style previews in `docs/assets/` from the 149-star Blood Office snapshot.
+
 ## [0.2.0] — 2026-12-30
 
 Web-first release: the live chart endpoint, the renderer additions that back it,

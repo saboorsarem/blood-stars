@@ -43,6 +43,7 @@ The chart above is a real blood-stars output for `saboorsarem/Blood-Office`
 | Badge SVG (`--badge`, optional `--rank`) | Yes |
 | JSON summary (`--json`) | Yes |
 | Deterministic output | Yes |
+| Minimal chart design | One layout for every style; no decorative particles, glows or panel gradients (default `area` is built for README embeds, light and dark) |
 | Native window preview / PNG rasterizer | Blocked — see [GAP_ANALYSIS.md](GAP_ANALYSIS.md) |
 
 ## Install / build
@@ -118,7 +119,7 @@ blood-stars --repo saboorsarem/Blood-Office --offline --json
 | `--cache-dir DIR` | Offline cache directory (default `.blood-stars-cache`) |
 | `--offline` | Use only cached JSON; never call GitHub |
 | `--no-cache` | Do not read or write the cache |
-| `--no-particles` | Disable decorative sparks |
+| `--no-particles` | Accepted for compatibility; the minimal design draws no decorative particles |
 | `--json` | Print a machine-readable JSON summary to stdout |
 | `--serve` | Run the HTTP chart endpoint (`GET /v1/chart`) |
 | `--port N` | Port for `--serve` (default `8787`) |
@@ -130,6 +131,11 @@ blood-stars --repo saboorsarem/Blood-Office --offline --json
 Exit codes: `0` success, `1` runtime/input error, `2` is not used.
 
 ### Styles
+
+All four styles share one minimal layout: a single title, a subtle subtitle, one
+large value (the latest star count), three or four light horizontal gridlines,
+five small date labels and a hairline baseline. No decorative particles, no
+glow filters, no gradient panels — just the data line in the blood-red accent.
 
 | line | area | bars | pulse |
 |---|---|---|---|
@@ -358,28 +364,60 @@ const { series } = await res.json();   // [{ repo, stars, first_star, last_star,
 
 ### Deploying the endpoint
 
-`blood-stars --serve` is a single binary, so any host that can run a long-lived
-process works. Nothing is wired to a specific domain; pick your own base URL
-and put it in the snippets above.
+`blood-stars --serve` is a single static binary, so any host that can run a
+long-lived process works. Nothing here is wired to a domain: pick your own base
+URL and put it in the snippets above.
+
+**Self-hosted (recommended, the only option that runs the binary as-is)**
 
 | Host | How |
 |---|---|
-| Your own VPS / container | Run `blood-stars --serve --host 0.0.0.0 --port 8787 --cache-dir /var/lib/blood-stars` behind nginx or Caddy for TLS |
-| A spare machine on your LAN | `blood-stars --serve` on `127.0.0.1:8787` plus a tunnel (Cloudflare Tunnel, Tailscale) |
-| Serverless / static hosts | Not supported directly: those platforms need a function entry point, and the endpoint is a long-lived process. Point the page at a `/v1/chart` proxy you host yourself, or pre-generate charts with the CLI in a scheduled workflow |
+| VPS with systemd | `blood-stars --serve --port 8787 --cache-dir /var/lib/blood-stars`, unit file with `Environment=GITHUB_TOKEN=...`, then nginx or Caddy in front for TLS and `proxy_read_timeout` |
+| Docker / Compose | Copy the Linux binary into a slim image, `CMD ["./blood-stars","--serve","--host","0.0.0.0","--port","8787"]`, mount a volume at `--cache-dir`, healthcheck `GET /health` |
+| PaaS that runs containers (Fly.io, Render, Railway) | Same image, one exposed port, a persistent volume for the cache, and the token as a secret |
+| Spare machine on a LAN | Bind `127.0.0.1` (the default) and publish it with Cloudflare Tunnel or Tailscale |
 
-Operational notes:
+A minimal systemd unit:
 
-- Bind `127.0.0.1` (the default) and let a reverse proxy terminate TLS; only pass
-  `--host 0.0.0.0` when you mean to expose the port directly.
+```ini
+[Service]
+ExecStart=/usr/local/bin/blood-stars --serve --port 8787 --cache-dir /var/lib/blood-stars
+Environment=GITHUB_TOKEN=ghp_xxx
+Restart=always
+User=bloodstars
+```
+
+**Edge (Cloudflare, Vercel, Netlify)**
+
+These platforms run JavaScript/WASM functions, and their function runtimes do
+not execute a Linux ELF binary, so they cannot host `--serve` directly. Two
+honest options:
+
+1. **Edge in front, binary behind.** Put Cloudflare in front of a small VPS or
+   container (CDN caching + TLS) and let the origin run `blood-stars --serve`.
+   Cloudflare Cache Rules can cache `/v1/chart*` at the edge; the endpoint
+   already sends `Cache-Control: public, max-age=300`.
+2. **Pre-render at build time, serve statically.** Run the CLI in CI
+   (`blood-stars --repo owner/name --out public/charts/owner_name.svg`) and ship
+   the SVG files with the static site; no runtime needed at all.
+
+Writing a Cloudflare Worker or Vercel Function that regenerates charts itself
+would require rewriting the renderer in JavaScript/TypeScript, which this
+project deliberately does not do (pure Blood, zero FFI). It is listed as
+blocked in [GAP_ANALYSIS.md](GAP_ANALYSIS.md).
+
+Operational notes for any deployment:
+
+- Bind `127.0.0.1` (the default) and let a reverse proxy terminate TLS; pass
+  `--host 0.0.0.0` only when you mean to expose the port directly.
 - Provide `GITHUB_TOKEN` (or `GH_TOKEN`) in the service environment. Without a
-  token GitHub allows 60 requests per hour per IP; the endpoint answers `429`
-  when the limit is hit.
+  token GitHub allows 60 requests per hour per IP and the endpoint answers `429`
+  when the budget is spent.
 - Successful responses are cached in memory for `--cache-ttl` seconds (600 by
   default) and every repository is cached on disk under `--cache-dir`, so a
-  restart keeps working while offline. Start with `--offline` to serve cached
-  data only and never call GitHub.
-- Each request fetches up to 50 pages of stargazers for uncached repositories;
+  restart keeps working; start with `--offline` to serve cached data only and
+  never call GitHub.
+- Each uncached request fetches up to 50 pages of stargazers per repository;
   keep `repo` lists short (the limit is 8) and prefer one shared server over
   per-page requests.
 
@@ -406,7 +444,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Source layout:
 - `src/fetch.blood` — GitHub API via `curl`, token lookup, cache read/write
 - `src/data.blood` — JSON parsing, sorting, cache serialization, filtering
 - `src/timefmt.blood` — ISO-8601 parsing, civil date math, axis formatting
-- `src/render.blood` — chart layout, themes, four styles, legend/log-scale/release markers, badge rendering
+- `src/render.blood` — minimal chart layout (title, subtitle, one value, 3–4 gridlines), themes, four styles,
+  legend/log-scale/release markers, badge rendering
 - `src/web.blood` — `/v1/chart` query parsing, response cache, error mapping, JSON summary
 - `src/serve.blood` — the `--serve` HTTP/1.1 loopback server over `std.sys.Net`
 - `src/*_tests.blood` — VM unit tests
