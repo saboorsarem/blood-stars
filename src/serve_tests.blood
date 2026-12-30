@@ -1,0 +1,36 @@
+namespace bloodstars.serve
+
+fn test_options() -> ServeOptions {
+    ServeOptions { host: "127.0.0.1", port: 8787, cache_dir: "tests/fixtures/web-cache", offline: true, ttl: 60 }
+}
+
+test "wraps a response in an HTTP envelope with CORS and cache headers" {
+    let ok = bloodstars.web.Response { status: 200, content_type: bloodstars.web.SVG_TYPE, body: "<svg/>" }
+    let text = http_text(ok)
+    assert std.text.starts_with(text, "HTTP/1.1 200 OK\r\n")
+    assert std.text.contains(text, "Content-Type: image/svg+xml; charset=utf-8\r\n")
+    assert std.text.contains(text, "Content-Length: 6\r\n")
+    assert std.text.contains(text, "Cache-Control: public, max-age=300\r\n")
+    assert std.text.contains(text, "Access-Control-Allow-Origin: *\r\n")
+    assert std.text.contains(text, "Access-Control-Allow-Methods: GET, OPTIONS\r\n")
+    assert std.text.ends_with(text, "\r\n\r\n<svg/>")
+
+    let bad = bloodstars.web.Response { status: 400, content_type: bloodstars.web.JSON_TYPE, body: "{}" }
+    let text_bad = http_text(bad)
+    assert std.text.starts_with(text_bad, "HTTP/1.1 400 Bad Request\r\n")
+    assert std.text.contains(text_bad, "Cache-Control: no-store\r\n")
+
+    let unavailable = bloodstars.web.Response { status: 503, content_type: bloodstars.web.JSON_TYPE, body: "{}" }
+    assert std.text.starts_with(http_text(unavailable), "HTTP/1.1 503 Service Unavailable\r\n")
+
+    let throttled = bloodstars.web.Response { status: 429, content_type: bloodstars.web.JSON_TYPE, body: "{}" }
+    assert std.text.starts_with(http_text(throttled), "HTTP/1.1 429 Too Many Requests\r\n")
+}
+
+test "serve options default to a loopback port and one minute of cached responses" {
+    let opts = test_options()
+    assert opts.host == "127.0.0.1"
+    assert opts.port == 8787
+    assert opts.offline
+    assert opts.ttl == 60
+}

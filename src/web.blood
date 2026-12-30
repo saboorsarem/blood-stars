@@ -1,0 +1,406 @@
+namespace bloodstars.web
+
+/// A parsed `/v1/chart` request.
+pub struct ChartRequest {
+    pub repos: Vec<str> = []
+    pub style: bloodstars.render.ChartStyle = .Area
+    pub axis: bloodstars.render.AxisMode = .Date
+    pub theme: bloodstars.render.ChartTheme = .Blood
+    pub legend: bloodstars.render.LegendPos = .TopLeft
+    pub logscale: bool = false
+    pub releases: bool = false
+    pub badge: bool = false
+    pub format: str = "svg"
+    pub title: str = ""
+    pub from: Option<i64> = .None
+    pub to: Option<i64> = .None
+}
+
+@derive(Eq, Show)
+pub enum RequestError {
+    BadParam { message: str }
+    BadRepo { repo: str }
+    TooManyRepos { count: u64 }
+    BadDate { value: str }
+    DateOrder
+}
+
+/// A fully rendered HTTP response (status, content type, body).
+pub struct Response {
+    pub status: u16 = 200
+    pub content_type: str = "application/json; charset=utf-8"
+    pub body: str = ""
+}
+
+/// One cached response, keyed by the canonical query string.
+pub struct CacheEntry {
+    pub key: str = ""
+    pub created: i64 = 0
+    pub status: u16 = 200
+    pub content_type: str = ""
+    pub body: str = ""
+}
+
+/// Small in-memory response cache for the HTTP server.
+pub struct Cache {
+    pub entries: Vec<CacheEntry> = []
+    pub ttl: i64 = 600
+}
+
+pub const MAX_REPOS: u64 = 8
+pub const MAX_CACHE_ENTRIES: u64 = 128
+pub const SVG_TYPE: str = "image/svg+xml; charset=utf-8"
+pub const JSON_TYPE: str = "application/json; charset=utf-8"
+
+fn hex_value(c: u8) -> i64 {
+    let v: i64 = if c >= 48 && c <= 57 {
+        c.to_i64() - 48
+    } else if c >= 97 && c <= 102 {
+        c.to_i64() - 97 + 10
+    } else if c >= 65 && c <= 70 {
+        c.to_i64() - 65 + 10
+    } else { -1 }
+    v
+}
+
+/// Percent-decode a query value (`+` becomes a space).
+pub fn url_decode(raw: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = raw.len()
+    let i = 0
+    while i < n {
+        let c = raw.byte(i)
+        if c == '+' {
+            out.push_byte(' ')
+            i += 1
+        } else if c == '%' && i + 2 < n {
+            let hi = hex_value(raw.byte(i + 1))
+            let lo = hex_value(raw.byte(i + 2))
+            if hi >= 0 && lo >= 0 {
+                out.push_byte((hi * 16 + lo).to_u8())
+                i += 3
+            } else {
+                out.push_byte(c)
+                i += 1
+            }
+        } else {
+            out.push_byte(c)
+            i += 1
+        }
+    }
+    out.to_str() ?? raw.clone()
+}
+
+/// Split `a=1&b=2` into decoded key/value pairs, ignoring empty segments.
+pub fn parse_pairs(query: str) -> Vec<(str, str)> {
+    let pairs = Vec.new<(str, str)>()
+    for chunk in std.text.split(query, "&") {
+        if chunk.trim().is_empty() { continue }
+        let sep = std.text.find(chunk, "=") catch {
+            std.NotFound { .. } => {
+                pairs.push((url_decode(chunk.trim()), ""))
+                continue
+            }
+        }
+        let key = chunk[0..sep].clone()
+        let value = chunk[sep + 1..chunk.len()].clone()
+        pairs.push((url_decode(key.trim()), url_decode(value.trim())))
+    }
+    pairs
+}
+
+fn truthy(value: str) -> bool {
+    let lower = std.text.ascii_lower_str(value.trim())
+    lower == "1" || lower == "true" || lower == "yes" || lower == "on"
+}
+
+fn falsy(value: str) -> bool {
+    let lower = std.text.ascii_lower_str(value.trim())
+    lower == "0" || lower == "false" || lower == "no" || lower == "off" || lower == "none" || lower == ""
+}
+
+fn parse_date(value: str) -> Option<i64> fails { RequestError } {
+    if value.is_empty() { return .None }
+    let seconds = bloodstars.timefmt.parse_iso_seconds(value) catch {
+        bloodstars.timefmt.TimeError.BadIso => fail RequestError.BadDate { value: value.clone() }
+    }
+    .Some(seconds)
+}
+
+/// Parse and validate a `/v1/chart` query string.
+pub fn parse_query(query: str) -> ChartRequest fails { RequestError } {
+    let req = ChartRequest {}
+    for pair in parse_pairs(query) {
+        let key = std.text.ascii_lower_str(pair.0.trim())
+        let value = pair.1.trim().clone()
+        if key == "repo" || key == "repos" || key == "compare" {
+            for part in std.text.split(value, ",") {
+                let slug = part.trim().clone()
+                if !slug.is_empty() { req.repos.push(slug) }
+            }
+        } else if key == "style" {
+            if bloodstars.render.parse_style(value) is .Some(style) {
+                req.style = style
+            } else {
+                fail RequestError.BadParam { message: "unknown style ${value}; use line, area, bars or pulse" }
+            }
+        } else if key == "theme" {
+            if bloodstars.render.parse_theme(value) is .Some(theme) {
+                req.theme = theme
+            } else {
+                fail RequestError.BadParam { message: "unknown theme ${value}; use blood, dark or light" }
+            }
+        } else if key == "legend" {
+            if bloodstars.render.parse_legend(value) is .Some(pos) {
+                req.legend = pos
+            } else {
+                fail RequestError.BadParam { message: "unknown legend ${value}; use top-left, top-right, bottom-left, bottom-right or none" }
+            }
+        } else if key == "axis" {
+            if bloodstars.render.parse_axis(value) is .Some(axis) {
+                req.axis = axis
+            } else {
+                fail RequestError.BadParam { message: "unknown axis ${value}; use date or timeline" }
+            }
+        } else if key == "timeline" {
+            if truthy(value) {
+                req.axis = bloodstars.render.AxisMode.Timeline
+            } else if falsy(value) {
+                req.axis = bloodstars.render.AxisMode.Date
+            } else {
+                fail RequestError.BadParam { message: "timeline must be 1 or 0" }
+            }
+        } else if key == "logscale" {
+            if truthy(value) {
+                req.logscale = true
+            } else if falsy(value) {
+                req.logscale = false
+            } else {
+                fail RequestError.BadParam { message: "logscale must be 1 or 0" }
+            }
+        } else if key == "releases" {
+            if truthy(value) {
+                req.releases = true
+            } else if falsy(value) {
+                req.releases = false
+            } else {
+                fail RequestError.BadParam { message: "releases must be 1 or 0" }
+            }
+        } else if key == "badge" {
+            if truthy(value) {
+                req.badge = true
+            } else if falsy(value) {
+                req.badge = false
+            } else {
+                fail RequestError.BadParam { message: "badge must be 1 or 0" }
+            }
+        } else if key == "format" {
+            let lower = std.text.ascii_lower_str(value)
+            if lower == "svg" || lower == "json" {
+                req.format = lower
+            } else {
+                fail RequestError.BadParam { message: "unknown format ${value}; use svg or json" }
+            }
+        } else if key == "title" {
+            if value.len() > 120 { fail RequestError.BadParam { message: "title is longer than 120 characters" } }
+            req.title = value
+        } else if key == "from" {
+            req.from = parse_date(value)?
+        } else if key == "to" {
+            req.to = parse_date(value)?
+        }
+    }
+    if req.repos.len() == 0 {
+        fail RequestError.BadParam { message: "missing repo parameter; pass repo=owner/name" }
+    }
+    if req.repos.len() > MAX_REPOS {
+        fail RequestError.TooManyRepos { count: req.repos.len() }
+    }
+    for repo in req.repos {
+        if !bloodstars.data.valid_repo_slug(repo) {
+            fail RequestError.BadRepo { repo: repo.clone() }
+        }
+    }
+    if req.from is .Some(start) && req.to is .Some(end) {
+        if start > end { fail RequestError.DateOrder }
+    }
+    req
+}
+
+pub fn request_error_text(err: RequestError) -> str {
+    match err {
+        .BadParam { message } => message.clone()
+        .BadRepo { repo } => "invalid repository ${repo}; expected owner/name"
+        .TooManyRepos { count } => "too many repositories (${count}); the limit is ${MAX_REPOS} per chart"
+        .BadDate { value } => "invalid date ${value}; expected YYYY-MM-DD"
+        .DateOrder => "from is after to"
+    }
+}
+
+/// An JSON error body carrying a machine-readable code.
+pub fn json_error(status: u16, code: str, message: str) -> Response {
+    let body = "{\"error\": \"${code}\", \"message\": \"${bloodstars.data.json_escape(message)}\"}\n"
+    Response { status: status, content_type: JSON_TYPE, body: body }
+}
+
+pub fn request_error_response(err: RequestError) -> Response {
+    match err {
+        .BadRepo { .. } => json_error(400, "invalid_repo", request_error_text(err))
+        .TooManyRepos { .. } => json_error(400, "too_many_repos", request_error_text(err))
+        .BadDate { .. } => json_error(400, "bad_param", request_error_text(err))
+        .DateOrder => json_error(400, "bad_param", request_error_text(err))
+        .BadParam { .. } => json_error(400, "bad_param", request_error_text(err))
+    }
+}
+
+/// Map an upstream or data failure to the endpoint's HTTP status and JSON body.
+pub fn map_fetch_error(err: bloodstars.fetch.FetchError) -> Response {
+    match err {
+        .BadRepo => json_error(400, "invalid_repo", "invalid repository slug; expected owner/name"),
+        .NoStars => json_error(404, "no_stars", "repository has no stars yet"),
+        .CacheMissing => json_error(503, "no_data", "no cached star data and live fetch is disabled"),
+        .ProcessFailed { message } => json_error(502, "upstream_failed", message),
+        .BadResponse { message } => json_error(502, "upstream_failed", message),
+        .HttpFailed { message } => classify_http_failure(message)
+    }
+}
+
+/// GitHub reports missing and private repositories alike as 404.
+fn classify_http_failure(message: str) -> Response {
+    let lower = std.text.ascii_lower_str(message)
+    if std.text.contains(lower, "rate limit") || std.text.contains(lower, "403") {
+        return json_error(429, "rate_limited", "GitHub API rate limit reached; retry later or configure GITHUB_TOKEN")
+    }
+    if std.text.contains(lower, "404") || std.text.contains(lower, "not found") || std.text.contains(lower, "451") {
+        return json_error(404, "not_found", "repository not found or private")
+    }
+    json_error(502, "upstream_failed", message)
+}
+
+/// Look up a fresh cached response for `key`.
+pub fn cache_lookup(cache: Cache, key: str, now: i64) -> Option<CacheEntry> {
+    for i in 0..cache.entries.len() {
+        let entry = cache.entries[i]
+        if entry.key == key {
+            let age = now - entry.created
+            if age >= 0 && age <= cache.ttl { return .Some(entry.clone()) }
+            return .None
+        }
+    }
+    .None
+}
+
+/// Store a response, evicting the oldest entries when the cache is full.
+pub fn cache_store(mut cache: Cache, entry: CacheEntry) {
+    let kept = Vec.new<CacheEntry>()
+    if cache.entries.len() >= MAX_CACHE_ENTRIES {
+        for i in 32..cache.entries.len() {
+            let old = cache.entries[i]
+            kept.push(old.clone())
+        }
+        cache.entries = kept
+    }
+    cache.entries.push(entry.clone())
+}
+
+fn json_series_entry(series: bloodstars.data.StarSeries) -> str {
+    let count = series.stars.len()
+    let first = if count > 0 { series.stars[0] } else { 0 }
+    let last = if count > 0 { series.stars[count - 1] } else { 0 }
+    let span_days = if count > 0 { (last - first) / 86400 } else { 0 }
+    "{\"repo\": \"${bloodstars.data.json_escape(series.repo)}\", \"stars\": ${count}, \"first_star\": \"${bloodstars.timefmt.format_iso(first)}\", \"last_star\": \"${bloodstars.timefmt.format_iso(last)}\", \"span_days\": ${span_days}}"
+}
+
+/// The `format=json` body: the numbers behind the chart, never the SVG.
+pub fn summary_json(req: ChartRequest, series_list: Vec<bloodstars.data.StarSeries>) -> str {
+    let out = ""
+    out.push("{\n")
+    out.push("  \"tool\": \"blood-stars\",\n")
+    out.push("  \"version\": \"${bloodstars.VERSION}\",\n")
+    out.push("  \"style\": \"${bloodstars.render.style_name(req.style)}\",\n")
+    out.push("  \"theme\": \"${bloodstars.render.theme_name(req.theme)}\",\n")
+    out.push("  \"axis\": \"${bloodstars.render.axis_name(req.axis)}\",\n")
+    out.push("  \"logscale\": ${req.logscale},\n")
+    out.push("  \"releases\": ${req.releases},\n")
+    out.push("  \"series\": [\n")
+    for i in 0..series_list.len() {
+        let comma = if i + 1 < series_list.len() { "," } else { "" }
+        out.push("    ${json_series_entry(series_list[i])}${comma}\n")
+    }
+    out.push("  ]\n")
+    out.push("}\n")
+    out
+}
+
+/// Load every repository of a request, applying the optional date window.
+pub fn load_series(req: ChartRequest, cache_dir: str, offline: bool) -> Vec<bloodstars.data.StarSeries> needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { bloodstars.fetch.FetchError } {
+    let list = Vec.new<bloodstars.data.StarSeries>()
+    let opts = bloodstars.fetch.LoadOptions { offline: offline }
+    for repo in req.repos {
+        let loaded = bloodstars.fetch.load_repo(repo, cache_dir, opts)?
+        let filtered = if req.from is .Some(_) || req.to is .Some(_) {
+            bloodstars.data.filter_range(loaded.series, req.from, req.to)
+        } else {
+            loaded.series
+        }
+        list.push(filtered)
+    }
+    list
+}
+
+/// Answer a `/v1/chart` request: parse, load, render, and map every failure to a
+/// JSON error body with a matching HTTP status.
+pub fn handle_chart(query: str, cache_dir: str, offline: bool, mut cache: Cache, now: i64) -> Response needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let req = parse_query(query) catch {
+        err => return request_error_response(err)
+    }
+    if cache_lookup(cache, query, now) is .Some(hit) {
+        return Response { status: hit.status, content_type: hit.content_type, body: hit.body }
+    }
+    let resp = build_response(req, cache_dir, offline)
+    if resp.status == 200 && !offline {
+        cache_store(mut cache, CacheEntry { key: query.clone(), created: now, status: resp.status, content_type: resp.content_type.clone(), body: resp.body.clone() })
+    }
+    resp
+}
+
+/// Render the response body for one validated request.
+pub fn build_response(req: ChartRequest, cache_dir: str, offline: bool) -> Response needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let series_list = load_series(req, cache_dir, offline) catch {
+        err => return map_fetch_error(err)
+    }
+    if series_list[0].stars.is_empty() {
+        return json_error(404, "no_stars", "no stars in the selected range")
+    }
+    if req.format == "json" {
+        return Response { status: 200, content_type: JSON_TYPE, body: summary_json(req, series_list) }
+    }
+    if req.badge {
+        if series_list.len() > 1 {
+            return json_error(400, "bad_param", "badge=1 supports a single repository only")
+        }
+        let badge = bloodstars.render.render_badge(series_list[0].stars.len(), .None)
+        return Response { status: 200, content_type: SVG_TYPE, body: badge }
+    }
+    let release_marks = Vec.new<i64>()
+    if req.releases {
+        for stamp in bloodstars.fetch.fetch_releases(req.repos[0]) { release_marks.push(stamp) }
+    }
+    let title = if req.title.is_empty() { series_list[0].repo.clone() } else { req.title.clone() }
+    let opts = bloodstars.render.ChartOptions {
+        style: req.style,
+        axis: req.axis,
+        title: title,
+        theme: req.theme,
+        legend: req.legend,
+        logscale: req.logscale,
+        releases: release_marks
+    }
+    let svg = bloodstars.render.render_svg_all(series_list, opts)
+    Response { status: 200, content_type: SVG_TYPE, body: svg }
+}
+
+/// The plain-text `/health` body used by deployment checks.
+pub fn health_json() -> str {
+    "{\"status\": \"ok\", \"service\": \"blood-stars\", \"version\": \"${bloodstars.VERSION}\"}\n"
+}

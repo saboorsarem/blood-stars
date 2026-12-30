@@ -95,6 +95,10 @@ OPTIONS:
   --no-cache            Do not read or write the cache
   --no-particles        Disable decorative sparks
   --json                Print a machine-readable JSON summary to stdout
+  --serve               Run the HTTP chart endpoint (GET /v1/chart)
+  --port N              Port for --serve (default: 8787)
+  --host ADDR           IPv4 address for --serve (default: 127.0.0.1)
+  --cache-ttl SECONDS   In-memory response cache TTL for --serve (default: 600)
   --version             Print version
   --help, -h            Show this help
 
@@ -106,6 +110,10 @@ EXAMPLES:
 
 EMBED IN A README:
   ![Star history](docs/star-history.svg)
+
+SERVE THE LIVE ENDPOINT:
+  blood-stars --serve --port 8787 --cache-dir .blood-stars-cache
+  curl 'http://127.0.0.1:8787/v1/chart?repo=saboorsarem/Blood-Office&style=pulse'
 "#
 }
 
@@ -147,7 +155,7 @@ fn build_json(primary: bloodstars.data.StarSeries, source: str, out_path: str, s
     s
 }
 
-fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { AppError } {
+fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, std.sys.Net } fails { AppError } {
     let repo = DEFAULT_REPO.clone()
     let repo_given = false
     let input = ""
@@ -165,6 +173,10 @@ fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, s
     let from_text = ""
     let to_text = ""
     let no_particles = false
+    let serve_mode = false
+    let port: u16 = 8787
+    let host = "127.0.0.1"
+    let cache_ttl: i64 = 600
 
     let i = 0
     while i < args.len() {
@@ -190,6 +202,27 @@ fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, s
         } else if a == "--no-particles" {
             no_particles = true
             i += 1
+        } else if a == "--serve" {
+            serve_mode = true
+            i += 1
+        } else if a == "--port" {
+            if i + 1 >= args.len() { fail AppError.Message { text: "--port needs a number" } }
+            let parsed = std.text.parse_u64(args[i + 1].trim()) catch {
+                std.Malformed { .. } | std.Overflow { .. } => fail AppError.Message { text: "--port needs a number" }
+            }
+            if parsed > 65535 { fail AppError.Message { text: "--port must be 1..65535" } }
+            port = parsed.to_u16()
+            i += 2
+        } else if a == "--host" {
+            if i + 1 >= args.len() { fail AppError.Message { text: "--host needs an IPv4 address" } }
+            host = args[i + 1].clone()
+            i += 2
+        } else if a == "--cache-ttl" {
+            if i + 1 >= args.len() { fail AppError.Message { text: "--cache-ttl needs seconds" } }
+            cache_ttl = std.text.parse_i64(args[i + 1].trim()) catch {
+                std.Malformed { .. } | std.Overflow { .. } => fail AppError.Message { text: "--cache-ttl needs seconds" }
+            }
+            i += 2
         } else if a == "--repo" {
             if i + 1 >= args.len() { fail AppError.Message { text: "--repo needs a value" } }
             repo = args[i + 1].clone()
@@ -250,6 +283,20 @@ fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, s
 
     if out_path == "-" && json_out {
         fail AppError.Message { text: "--out - cannot be combined with --json" }
+    }
+
+    if serve_mode {
+        let serve_opts = bloodstars.serve.ServeOptions {
+            host: host.clone(),
+            port: port,
+            cache_dir: cache_dir.clone(),
+            offline: offline,
+            ttl: cache_ttl
+        }
+        bloodstars.serve.serve(serve_opts) catch {
+            std.sys.IoError { .. } => fail AppError.Message { text: "cannot serve on ${host}:${port}" }
+        }
+        return 0
     }
 
     let primary = bloodstars.data.StarSeries {}

@@ -173,7 +173,100 @@ expect_fail "offline missing cache" "$BIN" --repo nobody/none --offline --cache-
 grep -q 'no cached star data' "$OUT/err.txt" || fail "offline cache message missing"
 pass "error paths"
 
-# 8. Optional live GitHub check
+# 8. HTTP endpoint (serve mode) against the offline fixture cache
+if command -v curl >/dev/null 2>&1; then
+  PORT="$("$PY" -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+  "$BIN" --serve --port "$PORT" --offline --cache-dir tests/fixtures/web-cache > "$OUT/serve.log" 2>&1 &
+  SERVER_PID=$!
+  BASE="http://127.0.0.1:$PORT"
+  READY=0
+  for _ in $(seq 1 40); do
+    if curl -fsS "$BASE/health" > "$OUT/health.json" 2>/dev/null; then READY=1; break; fi
+    sleep 0.25
+  done
+  if [ "$READY" -ne 1 ]; then
+    cat "$OUT/serve.log" >&2 || true
+    kill "$SERVER_PID" 2>/dev/null || true
+    fail "server did not start"
+  fi
+  grep -q '"status": "ok"' "$OUT/health.json" || fail "health payload missing status"
+
+  CODE="$(curl -s -o "$OUT/chart.svg" -w '%{http_code}' "$BASE/v1/chart?repo=saboorsarem/Blood-Office&style=pulse")"
+  [ "$CODE" = "200" ] || fail "chart returned HTTP $CODE"
+  grep -q '<svg ' "$OUT/chart.svg" || fail "chart body is not SVG"
+  grep -q 'STYLE PULSE' "$OUT/chart.svg" || fail "chart style not applied"
+  curl -s -D "$OUT/chart.headers" -o /dev/null "$BASE/v1/chart?repo=saboorsarem/Blood-Office"
+  grep -qi '^content-type: image/svg+xml' "$OUT/chart.headers" || fail "chart content type wrong"
+  grep -qi '^access-control-allow-origin: \*' "$OUT/chart.headers" || fail "CORS header missing"
+  grep -qi '^cache-control: public, max-age=300' "$OUT/chart.headers" || fail "cache header missing"
+
+  CODE="$(curl -s -o "$OUT/alias.svg" -w '%{http_code}' "$BASE/chart?repo=saboorsarem/Blood-Office")"
+  [ "$CODE" = "200" ] || fail "/chart alias returned HTTP $CODE"
+  grep -q '<svg ' "$OUT/alias.svg" || fail "/chart alias body is not SVG"
+
+  CODE="$(curl -s -o "$OUT/chart.json" -w '%{http_code}' "$BASE/v1/chart?repo=saboorsarem/Blood-Office&repo=saboorsarem/blood-stars&format=json&theme=dark&logscale=1")"
+  [ "$CODE" = "200" ] || fail "json format returned HTTP $CODE"
+  "$PY" - "$OUT" <<'JSONCHK'
+import json, sys
+from pathlib import Path
+out = Path(sys.argv[1])
+data = json.loads((out / "chart.json").read_text(encoding="utf-8"))
+assert data["tool"] == "blood-stars", data
+assert data["version"] == "0.1.0", data
+assert data["theme"] == "dark", data
+assert data["logscale"] is True, data
+assert len(data["series"]) == 2, data
+assert data["series"][0]["repo"] == "saboorsarem/Blood-Office", data
+assert data["series"][0]["stars"] == 12, data
+assert data["series"][1]["repo"] == "saboorsarem/blood-stars", data
+assert data["series"][1]["stars"] == 8, data
+assert data["series"][0]["first_star"] == "2026-12-26T03:15:00Z", data
+JSONCHK
+
+  CODE="$(curl -s -o "$OUT/badge.svg" -w '%{http_code}' "$BASE/v1/chart?repo=saboorsarem/Blood-Office&badge=1")"
+  [ "$CODE" = "200" ] || fail "badge returned HTTP $CODE"
+  grep -q '<svg ' "$OUT/badge.svg" || fail "badge body is not SVG"
+
+  CODE="$(curl -s -o "$OUT/multi.svg" -w '%{http_code}' "$BASE/v1/chart?repo=saboorsarem/Blood-Office,saboorsarem/blood-stars&logscale=1&timeline=1")"
+  [ "$CODE" = "200" ] || fail "multi repo chart returned HTTP $CODE"
+  grep -q 'saboorsarem/blood-stars' "$OUT/multi.svg" || fail "legend is missing the second repo"
+  grep -q 'TIMELINE AXIS' "$OUT/multi.svg" || fail "timeline axis not applied"
+  grep -q 'LOG SCALE' "$OUT/multi.svg" || fail "log scale not applied"
+
+  check_error() {
+    local label="$1" path="$2" status="$3" code="$4"
+    local got
+    got="$(curl -s -o "$OUT/err.json" -D "$OUT/err.headers" -w '%{http_code}' "$BASE$path")"
+    if [ "$got" != "$status" ]; then
+      echo "FAIL: $label returned HTTP $got (want $status): $(cat "$OUT/err.json")" >&2
+      kill "$SERVER_PID" 2>/dev/null || true
+      exit 1
+    fi
+    if ! grep -q "\"error\": \"$code\"" "$OUT/err.json"; then
+      echo "FAIL: $label body: $(cat "$OUT/err.json")" >&2
+      kill "$SERVER_PID" 2>/dev/null || true
+      exit 1
+    fi
+    if ! grep -qi '^content-type: application/json' "$OUT/err.headers"; then
+      echo "FAIL: $label content type" >&2
+      kill "$SERVER_PID" 2>/dev/null || true
+      exit 1
+    fi
+  }
+  check_error "missing repo" "/v1/chart" 400 bad_param
+  check_error "invalid slug" "/v1/chart?repo=not-a-slug" 400 invalid_repo
+  check_error "unknown style" "/v1/chart?repo=saboorsarem/Blood-Office&style=wobble" 400 bad_param
+  check_error "unknown path" "/nope" 404 not_found
+  check_error "uncached repo offline" "/v1/chart?repo=saboorsarem/Unknown-Repo" 503 no_data
+
+  kill "$SERVER_PID" 2>/dev/null || true
+  wait "$SERVER_PID" 2>/dev/null || true
+  pass "HTTP endpoint"
+else
+  echo "skip - curl not available, HTTP endpoint checks skipped"
+fi
+
+# 9. Optional live GitHub check
 if [ "${BLOOD_STARS_LIVE_TEST:-0}" = "1" ]; then
   "$BIN" --repo saboorsarem/Blood-Office --cache-dir "$OUT/live-cache" --out "$OUT/live.svg" --json > "$OUT/live.json"
   "$PY" - "$OUT" <<'PY'

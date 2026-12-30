@@ -1,0 +1,172 @@
+namespace bloodstars.web
+
+fn expect_bad(query: str) -> str {
+    let text = ""
+    let req = parse_query(query) catch {
+        err => {
+            text = request_error_text(err)
+            return text
+        }
+    }
+    let _ = req
+    ""
+}
+
+fn sample(req: ChartRequest) -> Vec<bloodstars.data.StarSeries> {
+    let _ = req
+    let first: Vec<i64> = [1798272000, 1798329600, 1798416000]
+    let second: Vec<i64> = [1798272000, 1798502400]
+    let list = Vec.new<bloodstars.data.StarSeries>()
+    list.push(bloodstars.data.StarSeries { repo: "saboorsarem/Blood-Office", stars: first })
+    list.push(bloodstars.data.StarSeries { repo: "saboorsarem/blood-stars", stars: second })
+    list
+}
+
+test "decodes percent escapes and plus signs" {
+    assert url_decode("saboorsarem%2FBlood-Office") == "saboorsarem/Blood-Office"
+    assert url_decode("top+left") == "top left"
+    assert url_decode("100%25") == "100%"
+    assert url_decode("plain") == "plain"
+    assert url_decode("bad%zzescape") == "bad%zzescape"
+}
+
+test "parses defaults and every documented query parameter" {
+    let req = parse_query("repo=saboorsarem/Blood-Office")?
+    assert req.repos.len() == 1
+    assert req.repos[0] == "saboorsarem/Blood-Office"
+    assert req.style == .Area
+    assert req.theme == .Blood
+    assert req.legend == .TopLeft
+    assert req.axis == .Date
+    assert req.format == "svg"
+    assert !req.logscale
+    assert !req.releases
+    assert !req.badge
+
+    let full = parse_query("repo=saboorsarem/Blood-Office&style=pulse&theme=light&legend=bottom-right&timeline=1&logscale=1&releases=1&badge=1&format=json&title=Blood%20Office&from=2026-12-24&to=2026-12-30&cb=17")?
+    assert full.style == .Pulse
+    assert full.theme == .Light
+    assert full.legend == .BottomRight
+    assert full.axis == .Timeline
+    assert full.logscale
+    assert full.releases
+    assert full.badge
+    assert full.format == "json"
+    assert full.title == "Blood Office"
+    assert full.from is .Some(_)
+    assert full.to is .Some(_)
+}
+
+test "accepts repeated, comma separated and compare repo parameters" {
+    let req = parse_query("repo=a/b, c/d&repo=e/f&compare=g/h")?
+    assert req.repos.len() == 4
+    assert req.repos[0] == "a/b"
+    assert req.repos[1] == "c/d"
+    assert req.repos[2] == "e/f"
+    assert req.repos[3] == "g/h"
+}
+
+test "rejects malformed parameters with actionable messages" {
+    assert std.text.contains(expect_bad("style=wobble&repo=a/b"), "unknown style")
+    assert std.text.contains(expect_bad("theme=neon&repo=a/b"), "unknown theme")
+    assert std.text.contains(expect_bad("legend=middle&repo=a/b"), "unknown legend")
+    assert std.text.contains(expect_bad("format=png&repo=a/b"), "unknown format")
+    assert std.text.contains(expect_bad("logscale=maybe&repo=a/b"), "logscale must be 1 or 0")
+    assert std.text.contains(expect_bad("style=line"), "missing repo parameter")
+    assert std.text.contains(expect_bad("repo=not-a-slug"), "invalid repository")
+    assert std.text.contains(expect_bad("repo=a/b&from=2026-13-40"), "invalid date")
+    assert std.text.contains(expect_bad("repo=a/b&from=2026-12-30&to=2026-12-01"), "from is after to")
+    assert std.text.contains(expect_bad("repo=a/b,c/d,e/f,g/h,i/j,k/l,m/n,o/p,q/r"), "too many repositories")
+}
+
+test "maps every failure class to an HTTP status and JSON code" {
+    let bad_repo = request_error_response(RequestError.BadRepo { repo: "oops" })
+    assert bad_repo.status == 400
+    assert bad_repo.content_type == JSON_TYPE
+    assert std.text.contains(bad_repo.body, "\"error\": \"invalid_repo\"")
+    assert std.text.contains(bad_repo.body, "\"message\"")
+
+    let bad_param = request_error_response(RequestError.BadParam { message: "nope" })
+    assert bad_param.status == 400
+    assert std.text.contains(bad_param.body, "\"error\": \"bad_param\"")
+
+    let too_many = request_error_response(RequestError.TooManyRepos { count: 9 })
+    assert too_many.status == 400
+    assert std.text.contains(too_many.body, "too_many_repos")
+
+    let missing = map_fetch_error(bloodstars.fetch.FetchError.CacheMissing)
+    assert missing.status == 503
+    assert std.text.contains(missing.body, "\"error\": \"no_data\"")
+
+    let empty = map_fetch_error(bloodstars.fetch.FetchError.NoStars)
+    assert empty.status == 404
+    assert std.text.contains(empty.body, "\"error\": \"no_stars\"")
+
+    let rate = map_fetch_error(bloodstars.fetch.FetchError.HttpFailed { message: "curl: (22) 403 rate limit exceeded" })
+    assert rate.status == 429
+    assert std.text.contains(rate.body, "\"error\": \"rate_limited\"")
+    assert std.text.contains(rate.body, "GITHUB_TOKEN")
+
+    let gone = map_fetch_error(bloodstars.fetch.FetchError.HttpFailed { message: "curl: (22) The requested URL returned error: 404" })
+    assert gone.status == 404
+    assert std.text.contains(gone.body, "\"error\": \"not_found\"")
+
+    let upstream = map_fetch_error(bloodstars.fetch.FetchError.HttpFailed { message: "curl: (22) The requested URL returned error: 500" })
+    assert upstream.status == 502
+    assert std.text.contains(upstream.body, "\"error\": \"upstream_failed\"")
+
+    let process = map_fetch_error(bloodstars.fetch.FetchError.ProcessFailed { message: "could not run curl" })
+    assert process.status == 502
+
+    let shape = map_fetch_error(bloodstars.fetch.FetchError.BadResponse { message: "unexpected GitHub response" })
+    assert shape.status == 502
+}
+
+test "caches responses until the TTL expires and evicts when full" {
+    let cache = Cache { ttl: 600 }
+    cache_store(mut cache, CacheEntry { key: "repo=a/b", created: 1000, status: 200, content_type: SVG_TYPE, body: "<svg/>" })
+    assert cache_lookup(cache, "repo=a/b", 1300) is .Some(_)
+    assert cache_lookup(cache, "repo=a/b", 1600) is .Some(_)
+    assert cache_lookup(cache, "repo=a/b", 1601) is .None
+    assert cache_lookup(cache, "repo=c/d", 1100) is .None
+    if cache_lookup(cache, "repo=a/b", 1300) is .Some(hit) {
+        assert hit.status == 200
+        assert hit.content_type == SVG_TYPE
+        assert hit.body == "<svg/>"
+    }
+
+    let many = Cache { ttl: 60 }
+    for i in 0..200 {
+        cache_store(mut many, CacheEntry { key: "k${i}", created: i.to_i64(), status: 200, content_type: SVG_TYPE, body: "x" })
+    }
+    assert many.entries.len() <= MAX_CACHE_ENTRIES
+    assert cache_lookup(many, "k199", 200) is .Some(_)
+    assert cache_lookup(many, "k0", 200) is .None
+}
+
+test "summarises multi-repo requests as JSON" {
+    let req = parse_query("repo=saboorsarem/Blood-Office&repo=saboorsarem/blood-stars&style=pulse&theme=dark&timeline=1&logscale=1&releases=1&format=json")?
+    let body = summary_json(req, sample(req))
+    assert std.text.contains(body, "\"tool\": \"blood-stars\"")
+    assert std.text.contains(body, "\"style\": \"pulse\"")
+    assert std.text.contains(body, "\"theme\": \"dark\"")
+    assert std.text.contains(body, "\"axis\": \"timeline\"")
+    assert std.text.contains(body, "\"logscale\": true")
+    assert std.text.contains(body, "\"releases\": true")
+    assert std.text.contains(body, "\"repo\": \"saboorsarem/Blood-Office\", \"stars\": 3")
+    assert std.text.contains(body, "\"repo\": \"saboorsarem/blood-stars\", \"stars\": 2")
+    assert std.text.contains(body, "\"span_days\"")
+    assert !std.text.contains(body, "<svg")
+}
+
+test "health payload names the service and version" {
+    let body = health_json()
+    assert std.text.contains(body, "\"status\": \"ok\"")
+    assert std.text.contains(body, "\"service\": \"blood-stars\"")
+    assert std.text.contains(body, "\"version\": \"0.1.0\"")
+}
+
+test "escapes error messages inside JSON bodies" {
+    let err = json_error(400, "bad_param", "quote \" and backslash \\ here")
+    assert std.text.contains(err.body, "quote \\\" and backslash \\\\ here")
+}
