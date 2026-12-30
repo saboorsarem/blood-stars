@@ -504,6 +504,12 @@ honest options:
 2. **Pre-render at build time, serve statically.** Run the CLI in CI
    (`blood-stars --repo owner/name --out public/charts/owner_name.svg`) and ship
    the SVG files with the static site; no runtime needed at all.
+3. **Mirror it on the edge (what the demo site does).** `saboorsarem.com`
+   answers `/v1/chart` from a Cloudflare Pages Function
+   (`functions/v1/chart.js` in the site repo) that follows this endpoint's query
+   contract, error codes and chart design in JavaScript, with a `GITHUB_TOKEN`
+   secret on the Pages project. It is a companion mirror for the public page;
+   the Blood binary remains the reference implementation.
 
 Writing a Cloudflare Worker or Vercel Function that regenerates charts itself
 would require rewriting the renderer in JavaScript/TypeScript, which this

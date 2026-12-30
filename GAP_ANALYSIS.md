@@ -52,12 +52,17 @@ it is implemented and tested.
   site's "Download PNG" button is disabled and says so. No rasterizer exists in
   pure Blood yet, and no external rasterizer is bundled (zero-dependency rule).
 
-### Edge-hosted rendering (Cloudflare Workers / Vercel Functions)
-- **Status:** BLOCKED as designed. Those runtimes execute JavaScript/WASM, not a
-  Linux ELF binary, so `--serve` cannot run there, and re-implementing the
-  renderer in TypeScript would break the pure-Blood, zero-FFI rule. Documented
-  alternatives: put Cloudflare/Vercel in front of a self-hosted instance, or
-  pre-render charts with the CLI in CI and serve static SVG files.
+### Edge-hosted rendering of the binary (Cloudflare Workers / Vercel Functions)
+- **Status:** BLOCKED for the Blood binary itself. Those runtimes execute
+  JavaScript/WASM, not a Linux ELF, so `--serve` cannot run there; a
+  `wasm32-unknown-unknown` build of the CLI fails to link (the filesystem and
+  process symbols do not exist on that target).
+- **What ships instead:** the public site `saboorsarem.com` serves `/v1/chart`
+  from a Cloudflare Pages Function (`functions/v1/chart.js` in the site repo)
+  that mirrors this endpoint's query contract, error codes and minimal chart
+  design. It is a companion JavaScript mirror for the demo page, not the Blood
+  implementation; the native binary stays the reference. The Pages project
+  needs a `GITHUB_TOKEN` secret because GitHub requires auth for stargazer data.
 
 ### Hosting the endpoint in this repository
 - **Status:** Not deployed. `blood-stars --serve` runs anywhere a binary can
