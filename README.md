@@ -30,7 +30,7 @@
   <img src="docs/star-history.svg" alt="Blood Office star history" width="900">
 </p>
 
-<p align="center"><sub>Real output for <code>saboorsarem/Blood-Office</code> — 149 stars, generated from GitHub stargazer data on 2026-12-30.</sub></p>
+<p align="center"><sub>Real output for <code>saboorsarem/Blood-Office</code> — 154 stars, generated from GitHub star-count data on 2026-12-30.</sub></p>
 
 ## Contents
 
