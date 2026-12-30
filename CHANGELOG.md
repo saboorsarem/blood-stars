@@ -9,8 +9,9 @@ All notable changes to `blood-stars` are documented here. The format follows
 ### Added
 
 - Project icon set in `docs/assets/`: `icon-1024.png` down to `icon-32.png`
-  (droplet, orbit and spark mark), `favicon.ico`, and a 1280x640
-  `social-preview.png` built from the chart-with-star icon and the wordmark.
+  (droplet, orbit and spark mark) with a transparent background that keeps the
+  glowing red frame, a multi-size `favicon.ico`, and a 1280x640
+  `social-preview.png` built from the icon, the wordmark and the tagline.
 - Self-hosted flat badges in `docs/assets/badges/` (release, license, Blood
   version, VM tests, endpoint, no FFI) so the README needs no external badge
   service.

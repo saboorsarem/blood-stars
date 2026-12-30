@@ -569,9 +569,9 @@ Honest status is tracked in [GAP_ANALYSIS.md](GAP_ANALYSIS.md):
 
 | File | Use |
 |---|---|
-| `docs/assets/icon-1024.png`, `icon-512.png`, `icon-256.png`, `icon-128.png`, `icon-64.png`, `icon-32.png` | App icon / repository mark (droplet, orbit, spark) at every size |
+| `docs/assets/icon-1024.png`, `icon-512.png`, `icon-256.png`, `icon-128.png`, `icon-64.png`, `icon-32.png` | App icon / repository mark (droplet, orbit, spark) at every size, transparent background |
 | `docs/assets/favicon.ico` | Favicon |
-| `docs/assets/social-preview.png` | 1280x640 social card (chart-with-star icon, wordmark, tagline) |
+| `docs/assets/social-preview.png` | 1280x640 social card (droplet icon, wordmark, tagline) |
 
 The icon uses #ff4d63 on #000000 with the same red accent as the charts.
 
