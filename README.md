@@ -1,4 +1,11 @@
-<h1 align="center">blood-stars</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/icon-128.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/icon-light-128.png">
+    <img src="docs/assets/icon-128.png" width="56" height="56" alt="">
+  </picture>
+  blood-stars
+</h1>
 
 <p align="center">
   <img src="docs/assets/badges/version.svg" alt="release v0.2.0">
@@ -566,20 +573,14 @@ Honest status is tracked in [GAP_ANALYSIS.md](GAP_ANALYSIS.md):
 
 ## Brand assets
 
-<p align="center">
-  <img src="docs/assets/icon-transparency.png" alt="blood-stars icon on dark, light and grey backgrounds at 256, 128 and 64 pixels" width="420">
-</p>
-
-<p align="center"><sub>The icon is transparent: the droplet, orbit, spark and glowing red frame survive on dark, light and grey backgrounds.</sub></p>
-
 | File | Use |
 |---|---|
-| `docs/assets/icon-1024.png`, `icon-512.png`, `icon-256.png`, `icon-128.png`, `icon-64.png`, `icon-32.png` | App icon / repository mark (droplet, orbit, spark) at every size, transparent background |
+| `docs/assets/icon-1024.png`, `icon-512.png`, `icon-256.png`, `icon-128.png`, `icon-64.png`, `icon-32.png` | App icon for dark backgrounds: transparent, droplet, orbit, spark and glowing red frame |
+| `docs/assets/icon-light-1024.png`, `icon-light-512.png`, `icon-light-256.png`, `icon-light-128.png`, `icon-light-64.png`, `icon-light-32.png` | The same mark tuned for light backgrounds (denser red, crisper edges). The README header swaps between the two with `<picture>` |
 | `docs/assets/favicon.ico` | Favicon |
 | `docs/assets/social-preview.png` | 1280x640 social card / README banner (icon, wordmark, tagline) |
-| `docs/assets/icon-transparency.png` | Reference sheet: the icon on dark, light and grey backgrounds |
 
-The icon uses #ff4d63 on #000000 with the same red accent as the charts.
+The mark is transparent, drawn in the chart palette (#ff4d63 highlight, #e11d3a accent, #8c1024 deep red), so it sits on any background; the light variants raise the mid-tone opacity for white pages.
 
 ## License
 
