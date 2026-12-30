@@ -8,10 +8,12 @@ All notable changes to `blood-stars` are documented here. The format follows
 
 ### Added
 
-- Project logo: `docs/assets/logo.svg` (mark plus wordmark), `docs/assets/logo-mark.svg`
-  (square mark), `docs/assets/logo.png` (raster copy), and self-hosted flat badges
-  in `docs/assets/badges/` (release, license, Blood version, VM tests, endpoint,
-  no FFI) so the README needs no external badge service.
+- Project icon set in `docs/assets/`: `icon-1024.png` down to `icon-32.png`
+  (droplet, orbit and spark mark), `favicon.ico`, and a 1280x640
+  `social-preview.png` built from the chart-with-star icon and the wordmark.
+- Self-hosted flat badges in `docs/assets/badges/` (release, license, Blood
+  version, VM tests, endpoint, no FFI) so the README needs no external badge
+  service.
 - Theme previews in `docs/assets/theme-dark.svg`, `theme-light.svg` and a
   two-repository log-scale sample in `docs/assets/preview-overlay.svg`.
 - README restructured: centred logo and badge row, table of contents, a "What it

@@ -1,8 +1,8 @@
-# blood-stars
-
 <p align="center">
-  <img src="docs/assets/logo.svg" alt="blood-stars" width="620">
+  <img src="docs/assets/icon-256.png" alt="blood-stars" width="112">
 </p>
+
+<h1 align="center">blood-stars</h1>
 
 <p align="center">
   <img src="docs/assets/badges/version.svg" alt="release v0.2.0">
@@ -564,6 +564,16 @@ Honest status is tracked in [GAP_ANALYSIS.md](GAP_ANALYSIS.md):
   more stars); optional and subject to GitHub search rate limits.
 - **Live fetch dependency**: system `curl` plus a GitHub token. Offline and
   `--input` modes are fully native Blood.
+
+## Brand assets
+
+| File | Use |
+|---|---|
+| `docs/assets/icon-1024.png`, `icon-512.png`, `icon-256.png`, `icon-128.png`, `icon-64.png`, `icon-32.png` | App icon / repository mark (droplet, orbit, spark) at every size |
+| `docs/assets/favicon.ico` | Favicon |
+| `docs/assets/social-preview.png` | 1280x640 social card (chart-with-star icon, wordmark, tagline) |
+
+The icon uses #ff4d63 on #000000 with the same red accent as the charts.
 
 ## License
 
