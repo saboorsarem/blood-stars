@@ -1,31 +1,75 @@
 # blood-stars
 
 **A native, zero-FFI star-history chart generator written in Blood 0.0.26.**
-It fetches real GitHub stargazer timestamps, renders a Blood-themed SVG chart
-(dark panel, blood-red glow, subtle grid, sparks, optional pulse rings), and
-writes a README-ready `star-history.svg` plus an optional `stars` badge.
+It turns real GitHub stargazer timestamps into a clean SVG chart, either from the
+command line or from its own built-in HTTP endpoint (`GET /v1/chart`).
 
 ![Blood Office star history](docs/star-history.svg)
 
-The chart above is a real blood-stars output for `saboorsarem/Blood-Office`
-(149 stars, generated from GitHub stargazer data on 2026-12-30).
+*Real output for `saboorsarem/Blood-Office` — 149 stars, generated from GitHub
+stargazer data on 2026-12-30.*
+
+## Quick start
+
+```sh
+# Build (Blood 0.0.26 + Clang 16+)
+blood build bloodstars.main -o blood-stars
+
+# 1. Chart file for a README
+blood-stars --repo saboorsarem/Blood-Office --out star-history.svg
+
+# 2. Live endpoint for a website
+blood-stars --serve --port 8787 --cache-dir .blood-stars-cache
+# <img src="http://127.0.0.1:8787/v1/chart?repo=saboorsarem/Blood-Office">
+```
+
+Two ways to use the same binary: the [CLI](#usage) writes SVG/JSON files, and the
+[live endpoint](#use-it-on-your-website) answers HTTP for `<img>` tags.
+
+## What it does
+
+| | |
+|---|---|
+| **Charts** | Cumulative star history from real `starred_at` timestamps, drawn as one minimal layout in four styles: `line`, `area` (default), `bars`, `pulse` |
+| **Look** | One title, one subtitle, one large latest-count value, 3–5 hairline gridlines, five date labels, a red accent line and one end dot. No decorations; themes `blood` (default), `dark`, `light` |
+| **Axes** | UTC dates, or an elapsed timeline (`+Nh` / `D+N`) since the first star; optional log scale |
+| **Overlays** | Several repositories on one chart (CLI `--compare`, endpoint `repo=...&repo=...`, up to 8) with a compact legend |
+| **Extras** | Release-date markers, inclusive `--from`/`--to` windows, shields-style `stars: N` badge (optional approximate rank), JSON summary |
+| **Data** | Live from the GitHub REST API through system `curl` + a token, a local JSON file, or the on-disk cache (`--offline`) |
+| **Endpoint** | `blood-stars --serve`: `GET /v1/chart` (SVG or JSON), `GET /health`, CORS, 10-minute response cache, JSON error bodies with real HTTP statuses |
+| **Code** | Pure Blood: parsing, date math, layout, SVG serialization, query handling, HTTP server, caching, tests. No Rust, TypeScript, Node, Python runtime, browser, Electron or FFI |
 
 ## Why blood-stars
 
-- **Pure Blood implementation** — parsing, date math, layout, SVG serialization,
-  CLI, caching, tests and build logic are `.blood` files. No Rust, TypeScript,
-  Node, Python runtime, browser/Electron, or FFI in the tool.
-- **Native SVG output** — deterministic, self-contained, no web runtime needed
-  to generate a chart.
-- **Blood visual identity** — deep black/violet canvas, blood-red `#e11d3a`
-  accent, gradient area fill, glow filter, droplet mark, subtle sparks, and a
-  latest-count pill.
-- **Real data, not a mock** — cumulative star curve from actual `starred_at`
-  timestamps, with total stars, date range, latest count, and optional rank.
-- **Fast and embeddable** — one static SVG for a README; no JavaScript, no
-  external fonts, no external assets.
+- **Pure Blood implementation** — every source file in `src/` is `.blood`;
+  `package.lock` has zero dependencies.
+- **Deterministic SVG** — the same data always produces byte-identical output,
+  checked by tests and by a byte-for-byte compare in the integration suite.
+- **Embeds anywhere** — one static SVG with explicit `width`/`height`/`viewBox`,
+  or one `<img>` URL against your own `--serve` instance. No JavaScript
+  required on the page.
+- **Honest about the data** — the curve comes from actual stargazer timestamps;
+  totals, date range and the latest count are all derived from them.
 - **Works offline** — fetched star data is cached as JSON; `--input` reads a
-  local JSON fixture; `--offline` never touches the network.
+  local fixture; `--offline` never touches the network, and
+  `--serve --offline` answers HTTP from the cache alone.
+
+## How it works
+
+```
+repo slug ──► fetch (curl + token)  ─┐
+local JSON ─► parse_json            ─┼─► StarSeries ─► filter (--from/--to) ─► render_svg_all ─► SVG
+cache file ─► read_cache            ─┘                                          └► summary_json ─► JSON
+```
+
+- `src/main.blood` — CLI parsing, `--serve` mode switch, JSON summary.
+- `src/serve.blood` — HTTP/1.1 loopback server over `std.sys.Net`.
+- `src/web.blood` — `/v1/chart` query parsing, response cache, error mapping.
+- `src/render.blood` — layout, themes, four styles, badge.
+- `src/fetch.blood`, `src/data.blood`, `src/timefmt.blood` — GitHub fetch,
+  cache, JSON parsing, civil date math.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the details.
 
 ## Features
 
@@ -37,11 +81,15 @@ The chart above is a real blood-stars output for `saboorsarem/Blood-Office`
 | Offline cache (`.blood-stars-cache/<owner>_<repo>.json`) | Yes |
 | Styles: `line`, `area`, `bars`, `pulse` | Yes |
 | Axis modes: `date`, `timeline` (elapsed time since first star) | Yes |
+| Log-scale axis and release markers | Yes (endpoint: `logscale=1`, `releases=1`) |
+| Themes: `blood`, `dark`, `light` | Yes (endpoint: `theme=...`) |
+| Multi-repo overlay with legend | Yes (endpoint: repeated `repo=`, up to 8) |
 | Total stars, date range, latest count | Yes |
 | Compare two repos (`--compare`) | Yes |
 | Date-range diff (`--from` / `--to`) | Yes |
 | Badge SVG (`--badge`, optional `--rank`) | Yes |
 | JSON summary (`--json`) | Yes |
+| Live HTTP endpoint (`--serve`, `GET /v1/chart`) | Yes |
 | Deterministic output | Yes |
 | Minimal chart design | One layout for every style; no decorative particles, glows or panel gradients (default `area` is built for README embeds, light and dark) |
 | Native window preview / PNG rasterizer | Blocked — see [GAP_ANALYSIS.md](GAP_ANALYSIS.md) |
@@ -58,11 +106,10 @@ blood test --engine vm --all-reaching
 blood build bloodstars.main -o blood-stars
 ```
 
-> **Release status:** the `v0.1.0` release and tag were removed (2026-12-30) —
-> that build shipped the CLI only and its Windows binary did not run on Windows.
-> `v0.2.0` is the web-first release: the same CLI plus the live endpoint
-> described under [Use it on your website](#use-it-on-your-website).
-> The release workflow attaches these assets:
+> **Release status:** `v0.2.0` is the current release (web-first: the CLI plus
+> the live endpoint). The earlier `v0.1.0` release and tag were removed on
+> 2026-12-30 — that build shipped the CLI only and its Windows binary did not run
+> on Windows. Each release attaches:
 
 | Asset | Description |
 |---|---|
@@ -424,7 +471,7 @@ Operational notes for any deployment:
 ## Testing
 
 ```sh
-blood test --engine vm --all-reaching     # 27 VM tests: parsing, dates, layout, SVG determinism, endpoint params
+blood test --engine vm --all-reaching     # 32 VM tests: parsing, dates, minimal layout, themes, endpoint params
 bash tests/integration.sh ./blood-stars   # CLI integration, XML/JSON validation, error paths
 BLOOD_STARS_LIVE_TEST=1 bash tests/integration.sh ./blood-stars   # optional live check (user token)
 ```
@@ -438,19 +485,19 @@ fixture expectations; the binary itself has no Python dependency.
 
 ## Architecture
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Source layout:
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the request path, cache
+layers, error model and renderer layout. Source layout:
 
-- `src/main.blood` — CLI parsing, loading, filtering, output, JSON summary
-- `src/fetch.blood` — GitHub API via `curl`, token lookup, cache read/write
+- `src/main.blood` — CLI parsing, loading, filtering, output, JSON summary, `--serve`
+- `src/fetch.blood` — GitHub API via `curl`, token lookup, cache read/write, releases
 - `src/data.blood` — JSON parsing, sorting, cache serialization, filtering
 - `src/timefmt.blood` — ISO-8601 parsing, civil date math, axis formatting
-- `src/render.blood` — minimal chart layout (title, subtitle, one value, 3–4 gridlines), themes, four styles,
-  legend/log-scale/release markers, badge rendering
+- `src/render.blood` — minimal layout, themes, four styles, legend/log scale/release markers, badge
 - `src/web.blood` — `/v1/chart` query parsing, response cache, error mapping, JSON summary
 - `src/serve.blood` — the `--serve` HTTP/1.1 loopback server over `std.sys.Net`
-- `src/*_tests.blood` — VM unit tests
-- `tests/` — fixtures and shell integration test
-- `docs/` — architecture, sample SVG outputs
+- `src/*_tests.blood` — 32 VM unit tests
+- `tests/` — fixtures and the shell integration suite (CLI + HTTP endpoint)
+- `docs/` — architecture, sample SVG outputs, example workflow
 
 ## Limitations and roadmap
 
@@ -461,7 +508,8 @@ Honest status is tracked in [GAP_ANALYSIS.md](GAP_ANALYSIS.md):
   section disables its PNG button instead of faking it.
 - **Native animated preview window**: blocked by the zero-FFI rule because
   Blood's `ui` packages require `allow_ffi`; deferred.
-- **SVG animation**: static SVG with glow/pulse styling; no SMIL/CSS animation.
+- **SVG animation**: static SVG only; no SMIL/CSS animation. The `pulse` style is a
+  single static ring around the last point, not a moving effect.
 - **Rank**: approximate (`total_count + 1` from GitHub search for repos with
   more stars); optional and subject to GitHub search rate limits.
 - **Live fetch dependency**: system `curl` plus a GitHub token. Offline and
