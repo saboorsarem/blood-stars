@@ -1,0 +1,107 @@
+namespace bloodstars.serve
+
+pub struct ServeOptions {
+    pub host: str = "127.0.0.1"
+    pub port: u16 = 8787
+    pub cache_dir: str = ".blood-stars-cache"
+    pub offline: bool = false
+    pub ttl: i64 = 600
+}
+
+fn status_text(status: u16) -> str {
+    if status == 200 { return "OK" }
+    if status == 400 { return "Bad Request" }
+    if status == 404 { return "Not Found" }
+    if status == 405 { return "Method Not Allowed" }
+    if status == 429 { return "Too Many Requests" }
+    if status == 502 { return "Bad Gateway" }
+    if status == 503 { return "Service Unavailable" }
+    "OK"
+}
+
+fn now_seconds() -> i64 needs { std.sys.Clock } {
+    let ns = std.sys.Clock.wall().ns
+    if ns >= 0 { ns / 1_000_000_000 } else { 0 }
+}
+
+/// Wrap a response in the HTTP/1.1 envelope the server writes to the socket.
+pub fn http_text(resp: bloodstars.web.Response) -> str {
+    let cache_control = if resp.status == 200 { "public, max-age=300" } else { "no-store" }
+    let head = "HTTP/1.1 ${resp.status} ${status_text(resp.status)}\r\nContent-Type: ${resp.content_type}\r\nContent-Length: ${resp.body.len()}\r\nCache-Control: ${cache_control}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
+    "${head}${resp.body}"
+}
+
+fn route(method: str, target: str, opts: ServeOptions, mut cache: bloodstars.web.Cache) -> bloodstars.web.Response needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let path = target.clone()
+    let query = ""
+    let qmark = std.text.find(target, "?") ?? 0
+    if qmark > 0 {
+        path = target[0..qmark].clone()
+        query = target[qmark + 1..target.len()].clone()
+    }
+    let upper = std.text.ascii_upper_str(method)
+    if upper == "OPTIONS" {
+        return bloodstars.web.Response { status: 200, content_type: "text/plain; charset=utf-8", body: "" }
+    }
+    if upper != "GET" && upper != "HEAD" {
+        return bloodstars.web.json_error(405, "method_not_allowed", "only GET is supported")
+    }
+    if path == "/" || path == "/health" || path == "/v1/health" {
+        return bloodstars.web.Response { status: 200, content_type: bloodstars.web.JSON_TYPE, body: bloodstars.web.health_json() }
+    }
+    if path == "/v1/chart" || path == "/chart" {
+        return bloodstars.web.handle_chart(query, opts.cache_dir, opts.offline, mut cache, now_seconds())
+    }
+    bloodstars.web.json_error(404, "not_found", "unknown path ${path}; try /v1/chart?repo=owner/name")
+}
+
+fn read_request(conn: std.os.Fd) -> str needs { std.sys.Net } {
+    let buf = std.bytes.Bytes.with_capacity(8192)
+    let mut_total: u64 = 0
+    let mut_done = false
+    while !mut_done && mut_total < 16384 {
+        let got = std.sys.Net.recv(conn, mut buf) ?? 0
+        if got == 0 {
+            mut_done = true
+        } else {
+            mut_total += got
+            let text = std.bytes.Bytes.to_str(buf) ?? ""
+            if std.text.contains(text, "\r\n\r\n") { mut_done = true }
+        }
+    }
+    std.bytes.Bytes.to_str(buf) ?? ""
+}
+
+/// Serve the chart API until the process is stopped.
+pub fn serve(opts: ServeOptions) needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let ip = std.sys.Ipv4Addr.parse(opts.host) catch { std.Malformed { .. } => fail std.sys.io(std.sys.IoKind.Invalid, opts.host) }
+    let address = std.sys.SocketAddr.v4(ip, opts.port)
+    let listener = std.sys.Net.listen(address, std.sys.ListenOptions { backlog: 64 })?
+    let port = std.sys.Net.local_port(listener) ?? opts.port
+    std.sys.Stdio.eprintln("blood-stars: serving http://${opts.host}:${port}  (GET /v1/chart?repo=owner/name  ·  offline=${opts.offline})")
+    let cache = bloodstars.web.Cache { ttl: opts.ttl }
+    let mut_running = true
+    while mut_running {
+        let conn = std.sys.Net.accept(listener) catch { std.sys.IoError { .. } => break }
+        let request = read_request(conn)
+        let resp = if request.is_empty() {
+            bloodstars.web.json_error(400, "bad_request", "empty request")
+        } else {
+            let line_end = std.text.find(request, "\r\n") catch { std.NotFound { .. } => request.len() }
+            let line = request[0..line_end].clone()
+            let parts = std.text.split_whitespace(line)
+            if parts.len() < 2 {
+                bloodstars.web.json_error(400, "bad_request", "malformed request line")
+            } else {
+                route(parts[0], parts[1], opts, mut cache)
+            }
+        }
+        let payload = http_text(resp)
+        let bytes: [u8] = payload
+        std.sys.Net.send(conn, bytes) catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("blood-stars: client closed the connection before the response was written") }
+        std.sys.Net.close_quiet(move conn)
+    }
+    std.sys.Net.close_quiet(move listener)
+    mut_running = false
+    let _ = mut_running
+}

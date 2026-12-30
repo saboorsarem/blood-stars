@@ -105,15 +105,95 @@ CLI args
   shapes/timestamps produce explicit errors and exit code 1.
 - Output paths create parent directories; SVG/badge text is generated locally.
 
+## Live endpoint (`--serve`)
+
+`blood-stars --serve` turns the same binary into an HTTP/1.1 server; there is no
+second executable because a Blood package has exactly one entry point.
+
+### Request path
+
+```
+std.sys.Net.listen(SocketAddr.v4(host, port), backlog 64)
+  └─ accept loop            src/serve.blood
+       ├─ read_request      recv until CRLFCRLF (16 KiB ceiling)
+       ├─ route              /health | / | /v1/chart | /chart
+       │    └─ handle_chart  src/web.blood
+       │         ├─ parse_query      tag/value pairs -> ChartRequest
+       │         ├─ cache_lookup     10 min in-memory hit -> replay
+       │         ├─ load_series      fetch.load_repo per repo (+ date window)
+       │         ├─ render_svg_all   src/render.blood (N series overlay)
+       │         └─ summary_json     format=json body
+       └─ http_text          status line, CORS, Content-Length, Cache-Control
+```
+
+### Cache layers
+
+1. **In-memory response cache** — keyed by the exact query string, TTL
+   `--cache-ttl` (600 s), max 128 entries with oldest-first eviction. Only 200
+   responses are stored, and nothing is stored in `--offline` mode (a cache is
+   pointless when the disk cache already answers).
+2. **On-disk star cache** — `.blood-stars-cache/<owner>_<repo>.json` written by
+   `fetch.write_cache` after a live fetch; `--offline` reads it and never calls
+   GitHub.
+3. **HTTP cache headers** — `Cache-Control: public, max-age=300` on success,
+   `no-store` on errors, plus `Access-Control-Allow-Origin: *` so a browser can
+   embed the SVG from another origin.
+
+### Error model
+
+`RequestError` (parse/validation) and `FetchError` (upstream/data) are both
+mapped to `Response { status, content_type, body }` with a JSON body
+`{"error": "<code>", "message": "<text>"}`:
+
+| Source | Status | `error` |
+|---|---|---|
+| unknown style/theme/legend/format, missing `repo`, bad date, `from > to` | 400 | `bad_param` |
+| slug fails `valid_repo_slug` | 400 | `invalid_repo` |
+| more than 8 repos | 400 | `too_many_repos` |
+| GitHub 404/451 in the curl message | 404 | `not_found` |
+| `FetchError.NoStars` or an empty date window | 404 | `no_stars` |
+| GitHub 403 or "rate limit" in the message | 429 | `rate_limited` |
+| `ProcessFailed`, `BadResponse`, any other HTTP code | 502 | `upstream_failed` |
+| `CacheMissing` under `--offline` | 503 | `no_data` |
+| non-GET/HEAD (OPTIONS answers 200) | 405 | `method_not_allowed` |
+| any other path | 404 | `not_found` |
+
+Ordering matters: `403`/rate-limit is checked before the `404` rule so a
+rate-limited response is never reported as a missing repository.
+
+### Rendering options behind the query string
+
+`render_svg_all(series_list, opts)` is the single renderer; `render_svg(series,
+compare, opts)` remains as a two-series wrapper. `ChartOptions` carries `theme`,
+`legend`, `logscale` and `releases` so the CLI and the endpoint share one code
+path. Themes are applied as a deterministic palette substitution over the base
+Blood colours (`apply_theme`), which keeps the frozen layout byte-identical for
+the default theme. Log scaling maps values through `log10(v+1)` with its own
+grid; release markers are drawn only inside the visible date window (max 16).
+
+### Tests
+
+- `src/web_tests.blood` — URL decoding, every parameter, every rejection
+  message, all error-status mappings, TTL and eviction, JSON summary, health
+  payload.
+- `src/serve_tests.blood` — HTTP envelope (status line, headers, CORS).
+- `tests/integration.sh` section 8 — starts the real binary with
+  `--serve --offline --cache-dir tests/fixtures/web-cache`, polls `/health`,
+  then curls `/v1/chart` (SVG, JSON, badge, multi-repo, alias) and every error
+  class through the socket, checking status, content type and body.
+
 ## Tests and CI
 
-- **VM unit tests (16):** time parsing/round-trip/rejection; JSON shapes/cache
+- **VM unit tests (27):** time parsing/round-trip/rejection; JSON shapes/cache
   round-trip/filter/slug validation; render determinism, labels, styles,
-  timeline, compare, badge, XML escaping; cache path and error messages.
+  timeline, compare, badge, XML escaping; cache path and error messages;
+  endpoint query parsing, cache TTL/eviction, error mapping, HTTP envelope.
 - **Integration (`tests/integration.sh`):** version/help; fixture chart with
   deterministic byte compare; XML parse and key-element assertions; badge;
   all styles/axes; offline cache + compare JSON delta; date-range count computed
-  independently in Python; stdout mode; error paths; optional live fetch/cache.
+  independently in Python; stdout mode; error paths; the `--serve` endpoint
+  over a real loopback socket (SVG/JSON/badge/multi-repo and 400/404/503
+  error bodies); optional live fetch/cache.
 - **Linux CI:** Ubuntu runner, install Clang/lld + Blood 0.0.26 via official
   installer, lock, check, lint, VM tests, build, integration, live check with
   `GITHUB_TOKEN`, upload binary artifact.

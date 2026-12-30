@@ -171,3 +171,35 @@ pub fn fetch_rank(stars: u64) -> Option<u64> needs { std.sys.Process, std.sys.En
     if total is .Some(n) { return .Some(n + 1) }
     .None
 }
+
+/// Publish timestamps of a repository's releases, ascending. Failures and
+/// repositories without releases yield an empty list.
+pub fn fetch_releases(repo: str) -> Vec<i64> needs { std.sys.Process, std.sys.Env } {
+    let out = Vec.new<i64>()
+    if !bloodstars.data.valid_repo_slug(repo) { return out }
+    let auth = token()
+    let url = "https://api.github.com/repos/${repo}/releases?per_page=100"
+    let cmd = curl_command(url, "application/vnd.github+json", auth)
+    let output = std.sys.Process.run(cmd) catch {
+        std.sys.IoError { .. } | std.sys.Nonzero { .. } => return out
+    }
+    let bytes = std.bytes.of_str(output.stdout)
+    let cursor = std.json.Cursor.new(bytes)
+    let mut_more = true
+    while mut_more {
+        let next = cursor.next_elem() catch { std.json.Bad { .. } => .None }
+        if next is .Some(elem) {
+            let stamp = elem.opt_str("published_at") catch { std.json.Bad { .. } => .None }
+            if stamp is .Some(text) {
+                let seconds = bloodstars.timefmt.parse_iso_seconds(text) catch {
+                    bloodstars.timefmt.TimeError.BadIso => 0
+                }
+                if seconds > 0 { out.push(seconds) }
+            }
+        } else {
+            mut_more = false
+        }
+    }
+    out.sort()
+    out
+}

@@ -112,6 +112,10 @@ blood-stars --repo saboorsarem/Blood-Office --offline --json
 | `--no-cache` | Do not read or write the cache |
 | `--no-particles` | Disable decorative sparks |
 | `--json` | Print a machine-readable JSON summary to stdout |
+| `--serve` | Run the HTTP chart endpoint (`GET /v1/chart`) |
+| `--port N` | Port for `--serve` (default `8787`) |
+| `--host ADDR` | IPv4 address to bind for `--serve` (default `127.0.0.1`) |
+| `--cache-ttl SECONDS` | In-memory response cache TTL for `--serve` (default `600`) |
 | `--version` | Print `blood-stars 0.1.0` |
 | `--help`, `-h` | Show help |
 
@@ -196,10 +200,185 @@ workflow (see `docs/examples/star-history.yml`) and commit the
 changed SVG. GitHub caches raw images for up to five minutes; press Ctrl+F5 to
 see a fresh push immediately.
 
+## Use it on your website
+
+`blood-stars --serve` runs a self-contained HTTP endpoint in the same native
+Blood binary — no Node, no serverless runtime, no third-party service. It turns
+`GET /v1/chart` into an SVG (or a JSON summary) that any `<img>` tag can point
+at.
+
+```sh
+blood-stars --serve --port 8787 --cache-dir .blood-stars-cache
+# GET http://127.0.0.1:8787/v1/chart?repo=saboorsarem/Blood-Office&style=pulse
+```
+
+### Endpoint reference
+
+| Route | Result |
+|---|---|
+| `GET /v1/chart` (alias `GET /chart`) | Chart SVG (`format=svg`, default) or JSON summary (`format=json`) |
+| `GET /health`, `GET /` | `{"status": "ok", "service": "blood-stars", "version": "0.1.0"}` |
+
+Query parameters:
+
+| Parameter | Values | Default | Meaning |
+|---|---|---|---|
+| `repo` | `owner/name` | required | Repository to chart. Repeat it or comma-separate it (up to 8) to overlay several repos; the first is the primary series |
+| `style` | `line`, `area`, `bars`, `pulse` | `area` | Chart style of the primary series |
+| `theme` | `blood`, `dark`, `light` | `blood` | Palette |
+| `timeline` | `1`, `0` | `0` | `1` draws elapsed time since the first star instead of UTC dates |
+| `logscale` | `1`, `0` | `0` | Logarithmic y axis |
+| `releases` | `1`, `0` | `0` | Dotted markers at the primary repository's release dates (live fetch only) |
+| `legend` | `top-left`, `top-right`, `bottom-left`, `bottom-right`, `none` | `top-left` | Legend placement for multi-repo charts |
+| `badge` | `1`, `0` | `0` | Return the compact `stars: N` SVG badge instead of the chart (single repo) |
+| `from`, `to` | `YYYY-MM-DD` | none | Inclusive UTC date window |
+| `title` | text, up to 120 chars | repo slug | Chart title |
+| `format` | `svg`, `json` | `svg` | Response body type |
+| `compare` | `owner/name` | none | Alias for a second `repo` |
+| `axis` | `date`, `timeline` | `date` | Equivalent to `timeline=0/1` |
+
+Unknown parameters (cache-busters such as `&cb=17`) are ignored. Every success
+ships `Access-Control-Allow-Origin: *` and `Cache-Control: public, max-age=300`;
+successful responses are also kept in a 10-minute in-memory cache (change it
+with `--cache-ttl`).
+
+### Error model
+
+Failures never return a chart. The body is always JSON and the status is
+meaningful:
+
+| Status | `error` | When |
+|---|---|---|
+| 400 | `bad_param` | Unknown style/theme/legend/format, missing `repo`, bad date, `from` after `to` |
+| 400 | `invalid_repo` | Slug is not `owner/name` |
+| 400 | `too_many_repos` | More than 8 repositories |
+| 404 | `not_found` | GitHub reports the repo as missing or private |
+| 404 | `no_stars` | The repo (or the date window) has no stars |
+| 404 | `not_found` (route) | Unknown path |
+| 405 | `method_not_allowed` | Anything other than `GET`/`OPTIONS` |
+| 429 | `rate_limited` | GitHub rate limit hit; add a token |
+| 502 | `upstream_failed` | GitHub returned an error, or `curl` is unavailable |
+| 503 | `no_data` | `--offline` server and no cached data for that repo |
+
+Example body:
+
+```json
+{"error": "invalid_repo", "message": "invalid repository not-a-slug; expected owner/name"}
+```
+
+### Copy-paste snippets
+
+Markdown image (single repo, default blood theme):
+
+```markdown
+![Star history](https://charts.example.com/v1/chart?repo=saboorsarem/Blood-Office)
+```
+
+HTML with an explicit size and a style:
+
+```html
+<img src="https://charts.example.com/v1/chart?repo=saboorsarem/Blood-Office&style=pulse"
+     width="1200" alt="Blood Office GitHub star history">
+```
+
+Multi-repo overlay with a legend and a log scale:
+
+```html
+<img src="https://charts.example.com/v1/chart?repo=saboorsarem/Blood-Office&repo=saboorsarem/blood-stars&logscale=1&legend=top-right"
+     width="1200" alt="Star history comparison">
+```
+
+Light/dark pair for a README (GitHub swaps by scheme):
+
+```html
+<picture>
+  <source media="(prefers-color-scheme: dark)"
+          srcset="https://charts.example.com/v1/chart?repo=saboorsarem/Blood-Office&theme=blood">
+  <source media="(prefers-color-scheme: light)"
+          srcset="https://charts.example.com/v1/chart?repo=saboorsarem/Blood-Office&theme=light">
+  <img src="https://charts.example.com/v1/chart?repo=saboorsarem/Blood-Office&theme=blood"
+       width="1200" alt="Blood Office GitHub star history">
+</picture>
+```
+
+Badge:
+
+```markdown
+![stars](https://charts.example.com/v1/chart?repo=saboorsarem/Blood-Office&badge=1)
+```
+
+### A form that builds the URL
+
+```html
+<form id="chart-form">
+  <input name="repo" value="saboorsarem/Blood-Office" placeholder="owner/name">
+  <select name="style">
+    <option>area</option><option>line</option><option>bars</option><option>pulse</option>
+  </select>
+  <select name="theme"><option>blood</option><option>dark</option><option>light</option></select>
+  <label><input type="checkbox" name="logscale" value="1"> log scale</label>
+  <label><input type="checkbox" name="timeline" value="1"> timeline</label>
+  <button type="submit">Preview</button>
+</form>
+<img id="chart-preview" alt="Star history preview" width="1200">
+
+<script>
+  const API = "https://charts.example.com";           // your blood-stars --serve host
+  const form = document.getElementById("chart-form");
+  const preview = document.getElementById("chart-preview");
+  function build() {
+    const data = new FormData(form);
+    const params = new URLSearchParams();
+    for (const [key, value] of data.entries()) {
+      if (value !== "" && value !== "0") params.set(key, value);
+    }
+    return API + "/v1/chart?" + params.toString();
+  }
+  function redraw() { preview.src = build(); }
+  form.addEventListener("submit", event => { event.preventDefault(); redraw(); });
+  form.addEventListener("change", redraw);
+  redraw();
+</script>
+```
+
+For the numbers behind the chart, fetch `format=json`:
+
+```js
+const res = await fetch(API + "/v1/chart?repo=saboorsarem/Blood-Office&format=json");
+const { series } = await res.json();   // [{ repo, stars, first_star, last_star, span_days }]
+```
+
+### Deploying the endpoint
+
+`blood-stars --serve` is a single binary, so any host that can run a long-lived
+process works. Nothing is wired to a specific domain; pick your own base URL
+and put it in the snippets above.
+
+| Host | How |
+|---|---|
+| Your own VPS / container | Run `blood-stars --serve --host 0.0.0.0 --port 8787 --cache-dir /var/lib/blood-stars` behind nginx or Caddy for TLS |
+| A spare machine on your LAN | `blood-stars --serve` on `127.0.0.1:8787` plus a tunnel (Cloudflare Tunnel, Tailscale) |
+| Serverless / static hosts | Not supported directly: those platforms need a function entry point, and the endpoint is a long-lived process. Point the page at a `/v1/chart` proxy you host yourself, or pre-generate charts with the CLI in a scheduled workflow |
+
+Operational notes:
+
+- Bind `127.0.0.1` (the default) and let a reverse proxy terminate TLS; only pass
+  `--host 0.0.0.0` when you mean to expose the port directly.
+- Provide `GITHUB_TOKEN` (or `GH_TOKEN`) in the service environment. Without a
+  token GitHub allows 60 requests per hour per IP; the endpoint answers `429`
+  when the limit is hit.
+- Successful responses are cached in memory for `--cache-ttl` seconds (600 by
+  default) and every repository is cached on disk under `--cache-dir`, so a
+  restart keeps working while offline. Start with `--offline` to serve cached
+  data only and never call GitHub.
+- Each request fetches up to 50 pages of stargazers for uncached repositories;
+  keep `repo` lists short (the limit is 8) and prefer one shared server over
+  per-page requests.
+
 ## Testing
 
 ```sh
-blood test --engine vm --all-reaching     # 16 VM tests: parsing, dates, layout, SVG determinism
+blood test --engine vm --all-reaching     # 27 VM tests: parsing, dates, layout, SVG determinism, endpoint params
 bash tests/integration.sh ./blood-stars   # CLI integration, XML/JSON validation, error paths
 BLOOD_STARS_LIVE_TEST=1 bash tests/integration.sh ./blood-stars   # optional live check (user token)
 ```
@@ -219,7 +398,9 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Source layout:
 - `src/fetch.blood` — GitHub API via `curl`, token lookup, cache read/write
 - `src/data.blood` — JSON parsing, sorting, cache serialization, filtering
 - `src/timefmt.blood` — ISO-8601 parsing, civil date math, axis formatting
-- `src/render.blood` — chart layout, Blood theme, four styles, badge rendering
+- `src/render.blood` — chart layout, themes, four styles, legend/log-scale/release markers, badge rendering
+- `src/web.blood` — `/v1/chart` query parsing, response cache, error mapping, JSON summary
+- `src/serve.blood` — the `--serve` HTTP/1.1 loopback server over `std.sys.Net`
 - `src/*_tests.blood` — VM unit tests
 - `tests/` — fixtures and shell integration test
 - `docs/` — architecture, sample SVG outputs
@@ -228,8 +409,9 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Source layout:
 
 Honest status is tracked in [GAP_ANALYSIS.md](GAP_ANALYSIS.md):
 
-- **PNG output**: not implemented in v0.1.0. A pure-Blood rasterizer + PNG
-  encoder is feasible but deferred; v0.1.0 ships SVG only.
+- **PNG output**: not implemented. A pure-Blood rasterizer + PNG encoder is
+  feasible but deferred; the endpoint serves SVG and JSON only, and the site
+  section disables its PNG button instead of faking it.
 - **Native animated preview window**: blocked by the zero-FFI rule because
   Blood's `ui` packages require `allow_ffi`; deferred.
 - **SVG animation**: static SVG with glow/pulse styling; no SMIL/CSS animation.

@@ -22,8 +22,17 @@ it is implemented and tested.
 | Diff mode: two repos | Done | `--compare owner/name`; overlay line + legend + JSON delta |
 | Diff mode: two dates | Done | `--from` / `--to` inclusive UTC filtering; integration test |
 | CLI `--json` automation output | Done | JSON summary; validated with Python `json.loads` |
+| Live web endpoint `GET /v1/chart` (+ `/chart` alias) | Done | `src/serve.blood`, `src/web.blood`; `--serve`; exercised over a loopback socket in `tests/integration.sh` section 8 |
+| Endpoint parameters: `repo` (repeatable/comma), `style`, `from`, `to`, `timeline`, `logscale`, `releases`, `legend`, `badge`, `theme`, `compare`, `format` | Done | `web.parse_query` + `web_tests.blood` (defaults, multi-repo, every rejection) |
+| Multi-repo overlay with legend | Done | `render_svg_all`; up to 8 series; legend positions `top-left/right`, `bottom-left/right`, `none` |
+| Themes: blood, dark, light | Done | `render.apply_theme` palette substitution; VM and integration assertions |
+| Log-scale axis and release markers | Done | `render.log_grid`, `render.release_marks`, `fetch.fetch_releases` |
+| Endpoint error model | Done | JSON body `{"error","message"}` with 400/404/405/429/502/503; `web.map_fetch_error`; asserted in VM + integration |
+| Response caching | Done | 600 s in-memory TTL cache (128 entries) + on-disk star cache + `Cache-Control: public, max-age=300` |
+| Site section: live chart generator | Done in `saboorsarem-site` | Static `#live-chart` section (`index.html`, `live-chart.css`, `live-chart.js`): repo rows, all controls, live preview, JSON summary, copy buttons for `<img>`/Markdown/`<picture>`, JSON+CSV download, share link |
+| Endpoint docs | Done | README "Use it on your website", `docs/ARCHITECTURE.md` endpoint section |
 | Deterministic SVG output | Done | Two runs byte-identical in integration test and VM test |
-| VM tests | Done | 16 tests, all passing |
+| VM tests | Done | 27 tests, all passing |
 | Shell/integration test | Done | `tests/integration.sh`; fixed fixture + XML/JSON checks + error paths |
 | Lint 0 warnings | Done | `blood lint src/` reports `0 lint findings` |
 | CI Linux | Done | `.github/workflows/linux.yml` (check, lint, test, build, offline integration) |
@@ -32,6 +41,35 @@ it is implemented and tested.
 | Real chart for saboorsarem/Blood-Office | Done | `docs/star-history.svg`, 149 stars, first `2026-12-26T21:56:14Z`, last `2026-12-29T22:45:26Z` |
 | Pure Blood, no C/Rust/TS/Node/FFI | Done for tool code | Only `.blood` sources in `src/`; shell script only runs CLI + Python validation |
 | MIT license | Done | `LICENSE` |
+
+## Blocked / not implemented (still true after the endpoint work)
+
+### PNG download on the site
+- **Status:** BLOCKED as before. The endpoint returns SVG and JSON only; the
+  site's "Download PNG" button is disabled and says so. No rasterizer exists in
+  pure Blood yet, and no external rasterizer is bundled (zero-dependency rule).
+
+### Hosting the endpoint in this repository
+- **Status:** Not deployed. `blood-stars --serve` runs anywhere a binary can
+  run, but this repo ships no deployment for a specific host, and no public URL
+  is claimed. The site section defaults to a placeholder base URL that the user
+  sets in its "Chart endpoint" field. Serverless platforms (Vercel/Cloudflare
+  Workers) are not supported: they need a function entry point, and the endpoint
+  is a long-lived process.
+
+### Release markers without a token
+- **Status:** Degraded, not blocked. `releases=1` needs one extra GitHub API
+  call per request; without a token the 60/hour anonymous budget is consumed
+  faster and the markers simply do not appear (the chart still renders).
+
+### Local verification of the endpoint
+- **Status:** Environment-limited on the development laptop. Blood binaries need
+  Clang 16+, which is not installed locally (WSL has no clang and no sudo), and
+  the VM test engine refuses real socket host effects ("host effects require
+  native execution"). The endpoint is therefore proven by
+  `tests/integration.sh` section 8, which runs on both CI workflows against the
+  built binary; local gates are `blood check`, `blood lint src/` (0 findings)
+  and the 27 VM tests.
 
 ## Deferred / not implemented in v0.1.0
 
