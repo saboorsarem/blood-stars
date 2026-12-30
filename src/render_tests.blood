@@ -9,57 +9,117 @@ fn sample_options(style: ChartStyle, axis: AxisMode) -> ChartOptions {
     ChartOptions { style: style, axis: axis, title: "Blood Office" }
 }
 
-test "renders deterministic area SVG with key labels" {
-    let series = sample_series()
-    let opts = sample_options(.Area, .Date)
-    let a = render_svg(series, .None, opts)
+fn other_series() -> bloodstars.data.StarSeries {
+    let stars: Vec<i64> = [1798329600, 1798416000, 1798596697]
+    bloodstars.data.StarSeries { repo: "owner/other", stars: stars }
+}
+
+test "renders a deterministic minimal area SVG" {
+    let a = render_svg(sample_series(), .None, sample_options(.Area, .Date))
     let b = render_svg(sample_series(), .None, sample_options(.Area, .Date))
     assert a == b
     assert a.starts_with("<svg ")
     assert a.ends_with("</svg>\n")
     assert a.contains("Blood Office")
     assert a.contains("saboorsarem/Blood-Office")
-    assert a.contains("5 GitHub stars")
-    assert a.contains("LATEST COUNT")
-    assert a.contains("GITHUB STARS")
-    assert a.contains("DATE (UTC)")
+    assert a.contains("5 stars")
     assert a.contains("areaGrad")
-    assert a.contains("filter=\"url(#glow)\"")
     assert !a.contains("NaN")
 }
 
-test "supports line, bars and pulse styles" {
-    let series = sample_series()
-    let line = render_svg(series, .None, sample_options(.Line, .Date))
+test "the minimal chart drops decorative noise" {
+    let svg = render_svg(sample_series(), .None, sample_options(.Area, .Date))
+    assert !svg.contains("feGaussianBlur")
+    assert !svg.contains("softShadow")
+    assert !svg.contains("glow")
+    assert !svg.contains("barGrad")
+    assert !svg.contains("LATEST COUNT")
+    assert !svg.contains("GITHUB STARS")
+    assert !svg.contains("DATE (UTC)")
+    assert !svg.contains("#4cc9f0")
+    let circles = std.text.count(svg, "<circle")
+    assert circles == 1
+    let gridlines = std.text.count(svg, "stroke-opacity=\"0.07\"")
+    assert gridlines >= 1 && gridlines <= 5
+}
+
+test "supports minimal line, bars and pulse styles" {
+    let line = render_svg(sample_series(), .None, sample_options(.Line, .Date))
     let bars = render_svg(sample_series(), .None, sample_options(.Bars, .Date))
     let pulse = render_svg(sample_series(), .None, sample_options(.Pulse, .Date))
-    assert line.contains("STYLE LINE")
-    assert bars.contains("barGrad")
-    assert pulse.contains("STYLE PULSE")
+    assert line.contains("blood-stars · line")
+    assert bars.contains("blood-stars · bars")
+    assert pulse.contains("blood-stars · pulse")
+    assert std.text.count(line, "<path") == 1
+    assert std.text.count(pulse, "<path") == 2
+    assert bars.contains("<rect ")
+    assert !bars.contains("stroke-linecap=\"round\"")
+    assert pulse.contains("areaGrad")
+    assert pulse.contains("stroke-opacity=\"0.35\"")
     assert line != bars
     assert bars != pulse
-    assert pulse.contains("stroke-opacity=\"0.5\"")
+    assert line != pulse
 }
 
 test "timeline axis switches labels and geometry" {
-    let series = sample_series()
-    let date = render_svg(series, .None, sample_options(.Area, .Date))
+    let date = render_svg(sample_series(), .None, sample_options(.Area, .Date))
     let timeline = render_svg(sample_series(), .None, sample_options(.Area, .Timeline))
-    assert timeline.contains("ELAPSED TIMELINE (SINCE FIRST STAR)")
-    assert timeline.contains("TIMELINE AXIS")
-    assert !timeline.contains("DATE (UTC)")
+    assert timeline.contains("+0h")
     assert date != timeline
 }
 
-test "compare overlay draws a second series and legend" {
-    let primary = sample_series()
-    let other_stars: Vec<i64> = [1798329600, 1798416000, 1798596697]
-    let other = bloodstars.data.StarSeries { repo: "owner/other", stars: other_stars }
-    let svg = render_svg(primary, .Some(other), sample_options(.Area, .Date))
+test "a single series shows no legend, overlays do" {
+    let single = render_svg(sample_series(), .None, sample_options(.Area, .Date))
+    assert std.text.count(single, "<circle") == 1
+    let svg = render_svg(sample_series(), .Some(other_series()), sample_options(.Area, .Date))
     assert svg.contains("owner/other")
     assert svg.contains("#4cc9f0")
-    assert svg.contains("saboorsarem/Blood-Office (5)")
-    assert svg.contains("owner/other (3)")
+    assert svg.contains("saboorsarem/Blood-Office · 5")
+    assert svg.contains("owner/other · 3")
+    assert std.text.count(svg, "<circle") == 4
+}
+
+test "legend position can be moved or hidden" {
+    let hidden = render_svg_all(two_series(), ChartOptions { style: .Area, axis: .Date, title: "Two", legend: .Off })
+    assert !hidden.contains("owner/other")
+    let bottom = render_svg_all(two_series(), ChartOptions { style: .Area, axis: .Date, title: "Two", legend: .BottomRight })
+    assert bottom.contains("owner/other")
+    assert bottom != hidden
+}
+
+fn two_series() -> Vec<bloodstars.data.StarSeries> {
+    let list = Vec.new<bloodstars.data.StarSeries>()
+    list.push(sample_series())
+    list.push(other_series())
+    list
+}
+
+test "log scale changes the axis grid" {
+    let linear = render_svg(sample_series(), .None, sample_options(.Area, .Date))
+    let log = render_svg(sample_series(), .None, ChartOptions { style: .Area, axis: .Date, title: "Blood Office", logscale: true })
+    assert log.contains("LOG SCALE")
+    assert log != linear
+}
+
+test "release markers are dashed lines inside the window" {
+    let marks: Vec<i64> = [1798416000, 1700000000]
+    let svg = render_svg(sample_series(), .None, ChartOptions { style: .Area, axis: .Date, title: "Blood Office", releases: marks })
+    assert svg.contains("stroke-dasharray=\"2 6\"")
+    assert std.text.count(svg, "stroke-dasharray=\"2 6\"") == 1
+}
+
+test "themes repaint the palette" {
+    let blood = render_svg(sample_series(), .None, sample_options(.Area, .Date))
+    let light = render_svg(sample_series(), .None, ChartOptions { style: .Area, axis: .Date, title: "Blood Office", theme: .Light })
+    let dark = render_svg(sample_series(), .None, ChartOptions { style: .Area, axis: .Date, title: "Blood Office", theme: .Dark })
+    assert light != blood
+    assert dark != blood
+    assert light != dark
+    assert light.contains("fill=\"#ffffff\"")
+    assert light.contains("fill=\"#0b1220\"")
+    assert blood.contains("fill=\"#0a0a10\"")
+    assert dark.contains("fill=\"#07070b\"")
+    assert dark.contains("#6366f1")
 }
 
 test "badge renders plain and ranked values" {

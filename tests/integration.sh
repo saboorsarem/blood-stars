@@ -64,9 +64,12 @@ root = ET.parse(out / "stars.svg").getroot()
 assert root.tag == "{http://www.w3.org/2000/svg}svg", root.tag
 assert root.attrib["width"] == "1200" and root.attrib["height"] == "640"
 text = (out / "stars.svg").read_text(encoding="utf-8")
-for needle in ["Blood Office", "saboorsarem/Blood-Office", "12 GitHub stars",
-               "LATEST COUNT", "STYLE PULSE", "DATE (UTC)", "areaGrad", "glow"]:
+for needle in ["Blood Office", "saboorsarem/Blood-Office", "12 stars",
+               "areaGrad", "blood-stars · pulse"]:
     assert needle in text, f"missing {needle!r}"
+for banned in ["feGaussianBlur", "LATEST COUNT", "GITHUB STARS", "DATE (UTC)",
+               "barGrad", "glow", "softShadow"]:
+    assert banned not in text, f"minimal chart still contains {banned!r}"
 assert "NaN" not in text and "None" not in text
 
 badge = ET.parse(out / "stars-badge.svg").getroot()
@@ -85,8 +88,10 @@ root = ET.parse(sys.argv[1]).getroot()
 assert root.tag == "{http://www.w3.org/2000/svg}svg"
 PY
 done
-grep -q 'barGrad' "$OUT/style-bars.svg" || fail "bars style missing barGrad"
-grep -q 'STYLE LINE' "$OUT/style-line.svg" || fail "line style label missing"
+grep -q '<rect ' "$OUT/style-bars.svg" || fail "bars style draws no bars"
+grep -q 'blood-stars · line' "$OUT/style-line.svg" || fail "line style label missing"
+grep -q 'blood-stars · area' "$OUT/style-area.svg" || fail "area style label missing"
+grep -q 'blood-stars · pulse' "$OUT/style-pulse.svg" || fail "pulse style label missing"
 
 "$BIN" --input tests/fixtures/stars.json --out "$OUT/timeline.svg" --style line --axis timeline > /dev/null
 "$PY" - "$OUT/timeline.svg" <<'PY'
@@ -94,10 +99,9 @@ import sys, xml.etree.ElementTree as ET
 from pathlib import Path
 ET.parse(sys.argv[1])
 text = Path(sys.argv[1]).read_text(encoding="utf-8")
-assert "ELAPSED TIMELINE (SINCE FIRST STAR)" in text
-assert "TIMELINE AXIS" in text
+assert "+0h" in text and "+90h" in text
+assert "Dec 26" not in text
 assert "DATE (UTC)" not in text
-assert "+90h" in text
 PY
 pass "all styles and timeline axis"
 
@@ -118,7 +122,7 @@ assert data["compare"]["stars"] == 8, data
 assert data["compare"]["delta"] == 4, data
 ET.parse(out / "compare.svg")
 text = (out / "compare.svg").read_text(encoding="utf-8")
-assert "owner/other (8)" in text and "#4cc9f0" in text
+assert "owner/other · 8" in text and "#4cc9f0" in text
 print("compare checks passed")
 PY
 pass "offline cache and compare overlay"
@@ -194,7 +198,7 @@ if command -v curl >/dev/null 2>&1; then
   CODE="$(curl -s -o "$OUT/chart.svg" -w '%{http_code}' "$BASE/v1/chart?repo=saboorsarem/Blood-Office&style=pulse")"
   [ "$CODE" = "200" ] || fail "chart returned HTTP $CODE"
   grep -q '<svg ' "$OUT/chart.svg" || fail "chart body is not SVG"
-  grep -q 'STYLE PULSE' "$OUT/chart.svg" || fail "chart style not applied"
+  grep -q 'blood-stars · pulse' "$OUT/chart.svg" || fail "chart style not applied"
   curl -s -D "$OUT/chart.headers" -o /dev/null "$BASE/v1/chart?repo=saboorsarem/Blood-Office"
   grep -qi '^content-type: image/svg+xml' "$OUT/chart.headers" || fail "chart content type wrong"
   grep -qi '^access-control-allow-origin: \*' "$OUT/chart.headers" || fail "CORS header missing"
@@ -230,7 +234,7 @@ JSONCHK
   CODE="$(curl -s -o "$OUT/multi.svg" -w '%{http_code}' "$BASE/v1/chart?repo=saboorsarem/Blood-Office,saboorsarem/blood-stars&logscale=1&timeline=1")"
   [ "$CODE" = "200" ] || fail "multi repo chart returned HTTP $CODE"
   grep -q 'saboorsarem/blood-stars' "$OUT/multi.svg" || fail "legend is missing the second repo"
-  grep -q 'TIMELINE AXIS' "$OUT/multi.svg" || fail "timeline axis not applied"
+  grep -q '+0h' "$OUT/multi.svg" || fail "timeline axis not applied"
   grep -q 'LOG SCALE' "$OUT/multi.svg" || fail "log scale not applied"
 
   check_error() {

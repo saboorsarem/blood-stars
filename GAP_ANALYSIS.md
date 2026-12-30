@@ -31,8 +31,10 @@ it is implemented and tested.
 | Response caching | Done | 600 s in-memory TTL cache (128 entries) + on-disk star cache + `Cache-Control: public, max-age=300` |
 | Site section: live chart generator | Done in `saboorsarem-site` | Static `#live-chart` section (`index.html`, `live-chart.css`, `live-chart.js`): repo rows, all controls, live preview, JSON summary, copy buttons for `<img>`/Markdown/`<picture>`, JSON+CSV download, share link |
 | Endpoint docs | Done | README "Use it on your website", `docs/ARCHITECTURE.md` endpoint section |
+| Minimal chart design | Done | One shared layout for all four styles: title, subtitle, one value, 3–5 gridlines, hairline baseline, one end dot; no particles, glow or panel gradients. Verified by rendering the 149-star sample and checking the PNG |
+| Deployment guide | Done (docs only) | README: systemd/Docker/PaaS self-hosting plus the edge options (CDN in front, or CLI pre-render to static files). No deployment is performed or claimed |
 | Deterministic SVG output | Done | Two runs byte-identical in integration test and VM test |
-| VM tests | Done | 27 tests, all passing |
+| VM tests | Done | 32 tests, all passing |
 | Shell/integration test | Done | `tests/integration.sh`; fixed fixture + XML/JSON checks + error paths |
 | Lint 0 warnings | Done | `blood lint src/` reports `0 lint findings` |
 | CI Linux | Done | `.github/workflows/linux.yml` (check, lint, test, build, offline integration) |
@@ -49,6 +51,13 @@ it is implemented and tested.
 - **Status:** BLOCKED as before. The endpoint returns SVG and JSON only; the
   site's "Download PNG" button is disabled and says so. No rasterizer exists in
   pure Blood yet, and no external rasterizer is bundled (zero-dependency rule).
+
+### Edge-hosted rendering (Cloudflare Workers / Vercel Functions)
+- **Status:** BLOCKED as designed. Those runtimes execute JavaScript/WASM, not a
+  Linux ELF binary, so `--serve` cannot run there, and re-implementing the
+  renderer in TypeScript would break the pure-Blood, zero-FFI rule. Documented
+  alternatives: put Cloudflare/Vercel in front of a self-hosted instance, or
+  pre-render charts with the CLI in CI and serve static SVG files.
 
 ### Hosting the endpoint in this repository
 - **Status:** Not deployed. `blood-stars --serve` runs anywhere a binary can

@@ -105,6 +105,35 @@ CLI args
   shapes/timestamps produce explicit errors and exit code 1.
 - Output paths create parent directories; SVG/badge text is generated locally.
 
+## Renderer layout (minimal design)
+
+Every style shares one canvas: `1200 x 640` by default, with the plot area at
+`left 72`, `right width-40`, `top 132`, `bottom height-68`.
+
+| Element | Where | Notes |
+|---|---|---|
+| Title | `(40, 58)`, 25px, 650 weight | the only heading; title text or the repo slug |
+| Subtitle | `(40, 82)`, 13px muted | `repo · N stars · first → last` |
+| Latest value | right-aligned `(right, 60)`, 32px | the star count, with a 10px `STARS` caption |
+| Legend | `(left, top-16)` or a bottom corner when asked | only drawn when more than one series is present |
+| Grid | 3–5 horizontal hairline rules at `stroke-opacity 0.07` | no vertical rules, no chart junk |
+| Baseline | one 1px rule at the plot bottom | replaces the old framed axes |
+| X labels | 5 ticks, 11px | first label left-aligned, last right-aligned, no tick marks |
+| Series | 2.5px accent line, 2px overlay lines | the primary series also gets the subtle `areaGrad` fill for `area`/`pulse` |
+| End marker | one 4.5px dot per series | `pulse` adds a single 11px ring instead of the old multi-ring sweep |
+| Bars | up to 24 flat accent bars, `rx=2` | no gradient, no highlight strip |
+| Release markers | dashed `2 6` hairlines at 0.22 opacity | only inside the visible window, max 16 |
+| Footer | right-aligned 10px `blood-stars · style` | plus `· LOG SCALE` when log scale is on |
+
+Dropped on purpose: random sparkle dots, `feGaussianBlur` glow, drop-shadow
+filters, the gradient background and panel, the framed latest-count pill, and
+the vertical/horizontal axis caption rows. Themes still repaint the same layout
+through `apply_theme` (`blood` default, `dark` indigo, `light`), so light and
+dark README embeds stay legible.
+
+`--no-particles` is still accepted by the CLI but no longer changes anything,
+because nothing decorative is drawn.
+
 ## Live endpoint (`--serve`)
 
 `blood-stars --serve` turns the same binary into an HTTP/1.1 server; there is no
@@ -184,10 +213,12 @@ grid; release markers are drawn only inside the visible date window (max 16).
 
 ## Tests and CI
 
-- **VM unit tests (27):** time parsing/round-trip/rejection; JSON shapes/cache
+- **VM unit tests (32):** time parsing/round-trip/rejection; JSON shapes/cache
   round-trip/filter/slug validation; render determinism, labels, styles,
   timeline, compare, badge, XML escaping; cache path and error messages;
-  endpoint query parsing, cache TTL/eviction, error mapping, HTTP envelope.
+  endpoint query parsing, cache TTL/eviction, error mapping, HTTP envelope;
+  minimal-layout assertions (no glow/sparkle/filter markup, one end dot per
+  series, legend hidden for a single series, theme repaint, log grid).
 - **Integration (`tests/integration.sh`):** version/help; fixture chart with
   deterministic byte compare; XML parse and key-element assertions; badge;
   all styles/axes; offline cache + compare JSON delta; date-range count computed

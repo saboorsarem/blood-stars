@@ -225,28 +225,16 @@ priv fn area_from_points(pts: Vec<(i64, i64)>, bottom: i64) -> str {
     d
 }
 
-priv fn sparkles(seed: u64, width: u64, height: u64, count: u64) -> str {
-    let out = ""
-    for i in 0..count {
-        let a = (seed + i * 37 + 11) % 997
-        let b = (seed * 3 + i * 71 + 29) % 991
-        let x = 40 + (a * (width - 80)) / 997
-        let y = 150 + (b * (height - 250)) / 991
-        let r = 1 + (i % 3)
-        let op = 18 + (i % 5) * 9
-        out.push("<circle cx=\"${x}\" cy=\"${y}\" r=\"${r}\" fill=\"${ACCENT_HOT}\" opacity=\"0.${op}\"/>")
-    }
-    out
-}
 
-priv fn grid_lines(y_max: u64, step: u64, left: i64, right: i64, top: i64, bottom: i64, plot_h: i64) -> str {
+priv fn grid_lines(y_max: u64, step: u64, left: i64, right: i64, top: i64, plot_h: i64) -> str {
     let out = ""
-    let mut_val = 0
+    let mut_val: u64 = 0
     while mut_val <= y_max {
-        let y = fmt_tenths(y_for_count(mut_val, y_max, top, plot_h))
-        out.push("<line x1=\"${left}\" y1=\"${y}\" x2=\"${right}\" y2=\"${y}\" stroke=\"${GRID}\" stroke-opacity=\"0.055\" stroke-width=\"1\"/>")
-        let ly = fmt_tenths(y_for_count(mut_val, y_max, top, plot_h) + 45)
-        out.push("<text x=\"${left - 14}\" y=\"${ly}\" text-anchor=\"end\" fill=\"${FAINT}\" font-size=\"12\" font-family=\"${FONT}\">${mut_val}</text>")
+        let y = y_for_count(mut_val, y_max, top, plot_h)
+        if mut_val > 0 {
+            out.push("<line x1=\"${left}\" y1=\"${fmt_tenths(y)}\" x2=\"${right}\" y2=\"${fmt_tenths(y)}\" stroke=\"${GRID}\" stroke-opacity=\"0.07\" stroke-width=\"1\"/>")
+        }
+        out.push("<text x=\"${left - 12}\" y=\"${fmt_tenths(y + 40)}\" text-anchor=\"end\" fill=\"${FAINT}\" font-size=\"11\" font-family=\"${FONT}\">${mut_val}</text>")
         mut_val += step
     }
     out
@@ -259,8 +247,7 @@ priv fn x_axis(axis: AxisMode, t_min: i64, t_max: i64, left: i64, right: i64, bo
     for i in 0..5 {
         let frac: i64 = i.to_i64()
         let x = left + ((right - left) * frac) / 4
-        let xf = fmt_tenths(x * 10)
-        out.push("<line x1=\"${xf}\" y1=\"${bottom}\" x2=\"${xf}\" y2=\"${bottom + 6}\" stroke=\"${MUTED}\" stroke-opacity=\"0.4\" stroke-width=\"1\"/>")
+        let anchor = if i == 0 { "start" } else if i == 4 { "end" } else { "middle" }
         let label = if axis is .Timeline {
             let offset = (span * frac) / 4
             if span_days <= 4 {
@@ -276,28 +263,17 @@ priv fn x_axis(axis: AxisMode, t_min: i64, t_max: i64, left: i64, right: i64, bo
                 bloodstars.timefmt.format_month_day(t)
             }
         }
-        out.push("<text x=\"${xf}\" y=\"${bottom + 28}\" text-anchor=\"middle\" fill=\"${FAINT}\" font-size=\"12\" font-family=\"${FONT}\">${label}</text>")
+        out.push("<text x=\"${fmt_tenths(x * 10)}\" y=\"${bottom + 26}\" text-anchor=\"${anchor}\" fill=\"${FAINT}\" font-size=\"11\" font-family=\"${FONT}\">${label}</text>")
     }
-    let caption = if axis is .Timeline { "ELAPSED TIMELINE (SINCE FIRST STAR)" } else { "DATE (UTC)" }
-    out.push("<text x=\"${(left + right) / 2}\" y=\"${bottom + 50}\" text-anchor=\"middle\" fill=\"${MUTED}\" font-size=\"11\" letter-spacing=\"2.4\" font-family=\"${FONT}\">${caption}</text>")
     out
 }
 
 priv fn pulse_rings(pts: Vec<(i64, i64)>, count: u64, color: str) -> str {
     let out = ""
+    let _ = count
     if pts.is_empty() { return out }
-    let stride = if count <= 10 { 1 } else { count / 10 }
-    for i in 0..pts.len() {
-        if i == 0 { continue }
-        let p = pts[i]
-        let idx = (i + 1) / 2
-        if idx % stride == 0 || i == pts.len() - 1 {
-            let x = fmt_tenths(p.0)
-            let y = fmt_tenths(p.1)
-            out.push("<circle cx=\"${x}\" cy=\"${y}\" r=\"5\" fill=\"none\" stroke=\"${color}\" stroke-opacity=\"0.5\" stroke-width=\"1.5\"/>")
-            out.push("<circle cx=\"${x}\" cy=\"${y}\" r=\"10\" fill=\"none\" stroke=\"${color}\" stroke-opacity=\"0.18\" stroke-width=\"1\"/>")
-        }
-    }
+    let last = pts[pts.len() - 1]
+    out.push("<circle cx=\"${fmt_tenths(last.0)}\" cy=\"${fmt_tenths(last.1)}\" r=\"11\" fill=\"none\" stroke=\"${color}\" stroke-opacity=\"0.35\" stroke-width=\"1.5\"/>")
     out
 }
 
@@ -309,38 +285,32 @@ priv fn bars_svg(series: bloodstars.data.StarSeries, t_min: i64, t_max: i64, y_m
     let out = ""
     let count = series.stars.len()
     if count == 0 { return out }
-    let buckets: u64 = if count < 32 { count } else { 32 }
+    let buckets: u64 = if count < 24 { count } else { 24 }
     let span = if t_max > t_min { t_max - t_min } else { 1 }
-    let slot_w = plot_w * 10 / buckets.to_i64()
-    let gap = 3
+    let gap = 4
     for b in 0..buckets {
         let end_idx = ((b + 1) * count) / buckets
         let end_t = if b + 1 >= buckets { t_max } else { t_min + (span * (b + 1).to_i64()) / buckets.to_i64() }
         let start_t = t_min + (span * b.to_i64()) / buckets.to_i64()
         let x0 = x_for_time(start_t, t_min, span, left, plot_w) + gap
         let x1 = if b + 1 >= buckets { left * 10 + plot_w * 10 } else { x_for_time(end_t, t_min, span, left, plot_w) - gap }
-        let w = if x1 > x0 { x1 - x0 } else { slot_w - gap * 2 }
+        let w = if x1 > x0 { x1 - x0 } else { 1 }
         let y = y_for_count(end_idx, y_max, top, plot_h)
         let h = (bottom * 10) - y
         if h > 0 {
-            let op = if b % 2 == 0 { "0.82" } else { "0.62" }
-            out.push("<rect x=\"${fmt_tenths(x0)}\" y=\"${fmt_tenths(y)}\" width=\"${fmt_tenths(w)}\" height=\"${fmt_tenths(h)}\" rx=\"4\" fill=\"url(#barGrad)\" opacity=\"${op}\"/>")
-            out.push("<rect x=\"${fmt_tenths(x0)}\" y=\"${fmt_tenths(y)}\" width=\"${fmt_tenths(w)}\" height=\"4\" rx=\"2\" fill=\"${ACCENT_HOT}\" opacity=\"0.9\"/>")
+            out.push("<rect x=\"${fmt_tenths(x0)}\" y=\"${fmt_tenths(y)}\" width=\"${fmt_tenths(w)}\" height=\"${fmt_tenths(h)}\" rx=\"2\" fill=\"${ACCENT}\" opacity=\"0.82\"/>")
         }
     }
     out
 }
 
-priv fn line_svg(pts: Vec<(i64, i64)>, color: str, area: bool, bottom: i64, width: u64, glow: bool) -> str {
+priv fn line_svg(pts: Vec<(i64, i64)>, color: str, area: bool, bottom: i64, width: str) -> str {
     let out = ""
     if pts.is_empty() { return out }
     let d = path_from_points(pts)
     if area {
         let ad = area_from_points(pts, bottom)
         out.push("<path d=\"${ad}\" fill=\"url(#areaGrad)\"/>")
-    }
-    if glow {
-        out.push("<path d=\"${d}\" fill=\"none\" stroke=\"${color}\" stroke-width=\"${width + 7}\" stroke-linecap=\"round\" stroke-linejoin=\"round\" opacity=\"0.18\" filter=\"url(#glow)\"/>")
     }
     out.push("<path d=\"${d}\" fill=\"none\" stroke=\"${color}\" stroke-width=\"${width}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>")
     out
@@ -350,15 +320,10 @@ priv fn dots_svg(pts: Vec<(i64, i64)>, color: str) -> str {
     let out = ""
     if pts.is_empty() { return out }
     let last = pts[pts.len() - 1]
-    out.push("<circle cx=\"${fmt_tenths(last.0)}\" cy=\"${fmt_tenths(last.1)}\" r=\"7\" fill=\"${color}\"/>")
-    out.push("<circle cx=\"${fmt_tenths(last.0)}\" cy=\"${fmt_tenths(last.1)}\" r=\"7\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/>")
+    out.push("<circle cx=\"${fmt_tenths(last.0)}\" cy=\"${fmt_tenths(last.1)}\" r=\"4.5\" fill=\"${color}\"/>")
     out
 }
 
-priv fn badge_pill(x: i64, y: i64, label: str, color: str) -> str {
-    let w = 30 + label.len().to_i64() * 7
-    "<g><rect x=\"${x}\" y=\"${y}\" width=\"${w}\" height=\"28\" rx=\"14\" fill=\"${PANEL_2}\" stroke=\"${BORDER}\"/><circle cx=\"${x + 14}\" cy=\"${y + 14}\" r=\"4\" fill=\"${color}\"/><text x=\"${x + 26}\" y=\"${y + 18}\" fill=\"${TEXT}\" font-size=\"12\" font-family=\"${FONT}\">${escape_xml(label)}</text></g>"
-}
 
 /// Render a complete, self-contained SVG chart.
 pub fn render_svg(series: bloodstars.data.StarSeries, compare: Option<bloodstars.data.StarSeries>, opts: ChartOptions) -> str {
@@ -375,12 +340,8 @@ priv fn empty_series() -> bloodstars.data.StarSeries {
 fn theme_pairs(theme: ChartTheme) -> Vec<(str, str)> {
     let pairs = Vec.new<(str, str)>()
     if theme is .Dark {
-        pairs.push(("#0b0b12", "#07070b"))
-        pairs.push(("#0d0d16", "#090910"))
-        pairs.push(("#120810", "#0b0b14"))
-        pairs.push((PANEL, "#0e1016"))
-        pairs.push((PANEL_2, "#141824"))
-        pairs.push((BORDER, "#232838"))
+        pairs.push((BG, "#07070b"))
+        pairs.push((GRID, "#e2e8f0"))
         pairs.push((TEXT, "#f1f5f9"))
         pairs.push((MUTED, "#94a3b8"))
         pairs.push((FAINT, "#5c6b84"))
@@ -390,20 +351,15 @@ fn theme_pairs(theme: ChartTheme) -> Vec<(str, str)> {
         pairs.push((COMPARE, "#22d3ee"))
     }
     if theme is .Light {
-        pairs.push(("#0b0b12", "#ffffff"))
-        pairs.push(("#0d0d16", "#f8fafd"))
-        pairs.push(("#120810", "#fdf1f3"))
-        pairs.push((PANEL, "#ffffff"))
-        pairs.push((PANEL_2, "#eef1f8"))
-        pairs.push((BORDER, "#d9dde9"))
-        pairs.push((TEXT, "#111827"))
-        pairs.push((MUTED, "#4b5563"))
-        pairs.push((FAINT, "#7b8698"))
+        pairs.push((GRID, "#0f172a"))
+        pairs.push((BG, "#ffffff"))
+        pairs.push((TEXT, "#0b1220"))
+        pairs.push((MUTED, "#475467"))
+        pairs.push((FAINT, "#8892a6"))
         pairs.push((ACCENT_HOT, "#c1122f"))
         pairs.push((ACCENT_DIM, "#f3b6c0"))
         pairs.push((ACCENT, "#d81f3c"))
         pairs.push((COMPARE, "#0e7490"))
-        pairs.push(("#ffffff", "#0f172a"))
     }
     pairs
 }
@@ -428,15 +384,21 @@ pub fn series_color(index: u64) -> str {
 }
 
 priv fn log_x10(v: u64) -> i64 {
-    if v == 0 { return 0 }
+    if v < 1 { return 0 }
     let mut_x = v
-    let mut_e: i64 = 0
-    while mut_x >= 10 {
-        mut_x = mut_x / 10
-        mut_e += 10
+    let mut_s: i64 = 0
+    while mut_x >= 2 {
+        mut_x = mut_x / 2
+        mut_s += 1
     }
-    let frac: [i64; 10] = [0, 0, 30, 47, 60, 69, 77, 84, 90, 95]
-    mut_e + frac[mut_x]
+    let mut_pow: u64 = 1
+    let mut_i: i64 = 0
+    while mut_i < mut_s {
+        mut_pow = mut_pow * 2
+        mut_i += 1
+    }
+    let frac = ((v - mut_pow) * 10) / mut_pow
+    mut_s * 10 + frac.to_i64()
 }
 
 priv fn y_for_value(value: u64, y_max: u64, top: i64, plot_h: i64, logscale: bool) -> i64 {
@@ -451,8 +413,10 @@ priv fn log_grid(y_max: u64, left: i64, right: i64, top: i64, plot_h: i64) -> st
     let mut_v: u64 = 0
     while mut_v <= y_max {
         let y = y_for_value(mut_v, y_max, top, plot_h, true)
-        out.push("<line x1=\"${left}\" y1=\"${fmt_tenths(y)}\" x2=\"${right}\" y2=\"${fmt_tenths(y)}\" stroke=\"${GRID}\" stroke-opacity=\"0.055\" stroke-width=\"1\"/>")
-        out.push("<text x=\"${left - 14}\" y=\"${fmt_tenths(y + 45)}\" text-anchor=\"end\" fill=\"${FAINT}\" font-size=\"12\" font-family=\"${FONT}\">${mut_v}</text>")
+        if mut_v > 0 {
+            out.push("<line x1=\"${left}\" y1=\"${fmt_tenths(y)}\" x2=\"${right}\" y2=\"${fmt_tenths(y)}\" stroke=\"${GRID}\" stroke-opacity=\"0.07\" stroke-width=\"1\"/>")
+        }
+        out.push("<text x=\"${left - 12}\" y=\"${fmt_tenths(y + 40)}\" text-anchor=\"end\" fill=\"${FAINT}\" font-size=\"11\" font-family=\"${FONT}\">${mut_v}</text>")
         if mut_v == 0 { mut_v = 1 } else { mut_v = mut_v * 10 }
     }
     out
@@ -466,15 +430,14 @@ priv fn release_marks(releases: Vec<i64>, t_min: i64, t_max: i64, left: i64, plo
         let t = releases[i]
         if t >= t_min && t <= t_max && mut_drawn < 16 {
             let x = fmt_tenths(x_for_time(t, t_min, span, left, plot_w))
-            out.push("<line x1=\"${x}\" y1=\"${top}\" x2=\"${x}\" y2=\"${bottom}\" stroke=\"${MUTED}\" stroke-opacity=\"0.28\" stroke-width=\"1\" stroke-dasharray=\"3 5\"/>")
-            out.push("<circle cx=\"${x}\" cy=\"${top}\" r=\"4\" fill=\"${ACCENT_HOT}\" opacity=\"0.85\"/>")
+            out.push("<line x1=\"${x}\" y1=\"${top}\" x2=\"${x}\" y2=\"${bottom}\" stroke=\"${MUTED}\" stroke-opacity=\"0.22\" stroke-width=\"1\" stroke-dasharray=\"2 6\"/>")
             mut_drawn += 1
         }
     }
     out
 }
 
-priv fn legend_svg(series_list: Vec<bloodstars.data.StarSeries>, pos: LegendPos, left: i64, right: i64, bottom: i64) -> str {
+priv fn legend_svg(series_list: Vec<bloodstars.data.StarSeries>, pos: LegendPos, left: i64, right: i64, top: i64, bottom: i64) -> str {
     let out = ""
     if pos is .Off { return out }
     if series_list.len() < 2 { return out }
@@ -486,17 +449,18 @@ priv fn legend_svg(series_list: Vec<bloodstars.data.StarSeries>, pos: LegendPos,
         let base = if s.repo.is_empty() {
             if i == 0 { "primary" } else { "compare" }
         } else { s.repo.clone() }
-        let label = "${base} (${s.stars.len()})"
-        let w = 30 + label.len().to_i64() * 7
+        let label = "${base} · ${s.stars.len()}"
+        let w = 14 + label.len().to_i64() * 7
         widths.push(w)
         labels.push(label)
-        mut_total += w + 12
+        mut_total += w + 14
     }
-    let y: i64 = if pos is .BottomLeft || pos is .BottomRight { bottom - 46 } else { 120 }
-    let mut_x: i64 = if pos is .TopRight || pos is .BottomRight { right - mut_total + 12 } else { left + 30 }
+    let y: i64 = if pos is .BottomLeft || pos is .BottomRight { bottom - 34 } else { top - 16 }
+    let mut_x: i64 = if pos is .TopRight || pos is .BottomRight { right - mut_total + 14 } else { left }
     for i in 0..labels.len() {
-        out.push(badge_pill(mut_x, y, labels[i], series_color(i)))
-        mut_x += widths[i] + 12
+        out.push("<circle cx=\"${mut_x + 3}\" cy=\"${y - 4}\" r=\"4\" fill=\"${series_color(i)}\"/>")
+        out.push("<text x=\"${mut_x + 14}\" y=\"${y}\" fill=\"${MUTED}\" font-size=\"12\" font-family=\"${FONT}\">${escape_xml(labels[i])}</text>")
+        mut_x += widths[i] + 14
     }
     out
 }
@@ -506,10 +470,10 @@ priv fn legend_svg(series_list: Vec<bloodstars.data.StarSeries>, pos: LegendPos,
 pub fn render_svg_all(series_list: Vec<bloodstars.data.StarSeries>, opts: ChartOptions) -> str {
     let width = opts.width
     let height = opts.height
-    let left: i64 = 86
-    let right: i64 = width.to_i64() - 44
-    let top: i64 = 188
-    let bottom: i64 = height.to_i64() - 100
+    let left: i64 = 72
+    let right: i64 = width.to_i64() - 40
+    let top: i64 = 132
+    let bottom: i64 = height.to_i64() - 68
     let plot_w = right - left
     let plot_h = bottom - top
     let n_series = series_list.len()
@@ -542,101 +506,74 @@ pub fn render_svg_all(series_list: Vec<bloodstars.data.StarSeries>, opts: ChartO
 
     let title_text = if opts.title.is_empty() { series.repo.clone() } else { opts.title.clone() }
     let range_text = if count > 0 {
-        "${bloodstars.timefmt.format_date(mut_min)}  →  ${bloodstars.timefmt.format_date(mut_max)}"
+        "${bloodstars.timefmt.format_date(mut_min)} → ${bloodstars.timefmt.format_date(mut_max)}"
     } else { "no stars in range" }
-    let latest_text = if count > 0 { bloodstars.timefmt.format_date(series.stars[count - 1]) } else { "-" }
     let subtitle = if series.repo.is_empty() {
-        "${count} GitHub stars  ·  ${range_text}"
+        "${count} stars · ${range_text}"
     } else {
-        "${series.repo}  ·  ${count} GitHub stars  ·  ${range_text}"
+        "${series.repo} · ${count} stars · ${range_text}"
     }
+    let _ = opts.particles
 
     let out = ""
     out.push("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${width}\" height=\"${height}\" viewBox=\"0 0 ${width} ${height}\" role=\"img\" aria-labelledby=\"title desc\">")
     out.push("<title id=\"title\">${escape_xml(title_text)}</title>")
     out.push("<desc id=\"desc\">${escape_xml(subtitle)}</desc>")
     out.push("<defs>")
-    out.push("<linearGradient id=\"bgGrad\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" stop-color=\"#0b0b12\"/><stop offset=\"0.55\" stop-color=\"#0d0d16\"/><stop offset=\"1\" stop-color=\"#120810\"/></linearGradient>")
-    out.push("<radialGradient id=\"glowGrad\" cx=\"0.78\" cy=\"0.18\" r=\"0.65\"><stop offset=\"0\" stop-color=\"${ACCENT}\" stop-opacity=\"0.22\"/><stop offset=\"1\" stop-color=\"${ACCENT}\" stop-opacity=\"0\"/></radialGradient>")
-    out.push("<linearGradient id=\"areaGrad\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"${ACCENT}\" stop-opacity=\"0.52\"/><stop offset=\"0.55\" stop-color=\"${ACCENT}\" stop-opacity=\"0.18\"/><stop offset=\"1\" stop-color=\"${ACCENT}\" stop-opacity=\"0.01\"/></linearGradient>")
-    out.push("<linearGradient id=\"barGrad\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"${ACCENT_HOT}\"/><stop offset=\"1\" stop-color=\"${ACCENT_DIM}\"/></linearGradient>")
-    out.push("<filter id=\"glow\" x=\"-30%\" y=\"-30%\" width=\"160%\" height=\"160%\"><feGaussianBlur stdDeviation=\"6\" result=\"blur\"/><feMerge><feMergeNode in=\"blur\"/><feMergeNode in=\"SourceGraphic\"/></feMerge></filter>")
-    out.push("<filter id=\"softShadow\" x=\"-20%\" y=\"-20%\" width=\"140%\" height=\"140%\"><feDropShadow dx=\"0\" dy=\"10\" stdDeviation=\"14\" flood-color=\"#000000\" flood-opacity=\"0.45\"/></filter>")
+    out.push("<linearGradient id=\"areaGrad\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"${ACCENT}\" stop-opacity=\"0.20\"/><stop offset=\"1\" stop-color=\"${ACCENT}\" stop-opacity=\"0\"/></linearGradient>")
     out.push("</defs>")
 
-    out.push("<rect width=\"${width}\" height=\"${height}\" rx=\"22\" fill=\"url(#bgGrad)\"/>")
-    out.push("<rect width=\"${width}\" height=\"${height}\" rx=\"22\" fill=\"url(#glowGrad)\"/>")
-    out.push("<rect x=\"1\" y=\"1\" width=\"${width - 2}\" height=\"${height - 2}\" rx=\"21\" fill=\"none\" stroke=\"${BORDER}\" stroke-opacity=\"0.9\"/>")
-    out.push("<rect x=\"28\" y=\"24\" width=\"${width - 56}\" height=\"${height - 48}\" rx=\"18\" fill=\"${PANEL}\" fill-opacity=\"0.72\" stroke=\"${BORDER}\" stroke-opacity=\"0.55\"/>")
+    out.push("<rect width=\"${width}\" height=\"${height}\" fill=\"${BG}\"/>")
 
-    if opts.particles { out.push(sparkles(count + 17, width, height, 26)) }
+    // Header: one title, one subtitle, one number
+    out.push("<text x=\"40\" y=\"58\" fill=\"${TEXT}\" font-size=\"25\" font-weight=\"650\" font-family=\"${FONT}\">${escape_xml(title_text)}</text>")
+    out.push("<text x=\"40\" y=\"82\" fill=\"${MUTED}\" font-size=\"13\" font-family=\"${FONT}\">${escape_xml(subtitle)}</text>")
+    out.push("<text x=\"${right}\" y=\"60\" text-anchor=\"end\" fill=\"${TEXT}\" font-size=\"32\" font-weight=\"700\" font-family=\"${FONT}\">${count}</text>")
+    out.push("<text x=\"${right}\" y=\"82\" text-anchor=\"end\" fill=\"${FAINT}\" font-size=\"10\" letter-spacing=\"1.6\" font-family=\"${FONT}\">STARS</text>")
 
-    // Brand header
-    out.push("<g filter=\"url(#softShadow)\">")
-    out.push("<circle cx=\"76\" cy=\"78\" r=\"24\" fill=\"${ACCENT}\" fill-opacity=\"0.14\" stroke=\"${ACCENT}\" stroke-opacity=\"0.6\"/>")
-    out.push("<path d=\"M76 59 C84 69 91 76 91 85 A15 15 0 0 1 61 85 C61 76 68 69 76 59 Z\" fill=\"${ACCENT}\"/>")
-    out.push("<path d=\"M76 69 C80 75 83 79 83 85 A7 7 0 0 1 69 85 C69 79 72 75 76 69 Z\" fill=\"#ffffff\" fill-opacity=\"0.28\"/>")
-    out.push("<text x=\"116\" y=\"72\" fill=\"${TEXT}\" font-size=\"30\" font-weight=\"700\" font-family=\"${FONT}\">${escape_xml(title_text)}</text>")
-    out.push("<text x=\"116\" y=\"98\" fill=\"${MUTED}\" font-size=\"14\" font-family=\"${FONT}\">${escape_xml(subtitle)}</text>")
-    out.push("</g>")
+    // Legend (only for overlays)
+    out.push(legend_svg(series_list, opts.legend, left, right, top, bottom))
 
-    // Latest count badge (top right)
-    let pill_w: i64 = 172
-    let pill_x: i64 = right - pill_w + 10
-    out.push("<g filter=\"url(#softShadow)\"><rect x=\"${pill_x}\" y=\"42\" width=\"${pill_w}\" height=\"76\" rx=\"18\" fill=\"${PANEL_2}\" stroke=\"${ACCENT}\" stroke-opacity=\"0.55\"/>")
-    out.push("<text x=\"${pill_x + 18}\" y=\"66\" fill=\"${FAINT}\" font-size=\"10\" letter-spacing=\"2\" font-family=\"${FONT}\">LATEST COUNT</text>")
-    out.push("<text x=\"${pill_x + 18}\" y=\"104\" fill=\"${TEXT}\" font-size=\"38\" font-weight=\"700\" font-family=\"${FONT}\">${count}</text>")
-    out.push("<text x=\"${pill_x + pill_w - 16}\" y=\"100\" text-anchor=\"end\" fill=\"${ACCENT_HOT}\" font-size=\"11\" font-family=\"${FONT}\">${latest_text}</text>")
-    out.push("</g>")
-
-    // Legend
-    out.push(legend_svg(series_list, opts.legend, left, right, bottom))
-
-    // Grid and axes
+    // Grid, baseline and labels
     if logscale {
         out.push(log_grid(y_max, left, right, top, plot_h))
     } else {
-        out.push(grid_lines(y_max, step, left, right, top, bottom, plot_h))
+        out.push(grid_lines(y_max, step, left, right, top, plot_h))
     }
+    out.push("<line x1=\"${left}\" y1=\"${bottom}\" x2=\"${right}\" y2=\"${bottom}\" stroke=\"${MUTED}\" stroke-opacity=\"0.22\" stroke-width=\"1\"/>")
     out.push(x_axis(opts.axis, mut_min, mut_max, left, right, bottom))
-    out.push("<line x1=\"${left}\" y1=\"${top}\" x2=\"${left}\" y2=\"${bottom}\" stroke=\"${MUTED}\" stroke-opacity=\"0.35\" stroke-width=\"1\"/>")
-    out.push("<line x1=\"${left}\" y1=\"${bottom}\" x2=\"${right}\" y2=\"${bottom}\" stroke=\"${MUTED}\" stroke-opacity=\"0.35\" stroke-width=\"1\"/>")
-    out.push("<text x=\"${left}\" y=\"${top - 16}\" fill=\"${MUTED}\" font-size=\"11\" letter-spacing=\"2\" font-family=\"${FONT}\">GITHUB STARS</text>")
 
     // Release markers
     if opts.releases.len() > 0 {
         out.push(release_marks(opts.releases, mut_min, mut_max, left, plot_w, top, bottom))
     }
 
-    // Primary chart
+    // Primary series
     if opts.style is .Bars {
         out.push(bars_svg(series, mut_min, mut_max, y_max, left, plot_w, top, plot_h, bottom))
     } else {
         let pts = series_path(series, opts.axis, mut_min, mut_max, y_max, left, plot_w, top, plot_h, logscale)
         let area = opts.style is .Area || opts.style is .Pulse
-        out.push(line_svg(pts, ACCENT, area, bottom, 4, true))
+        out.push(line_svg(pts, ACCENT, area, bottom, "2.5"))
         if opts.style is .Pulse {
-            out.push(pulse_rings(pts, count, ACCENT_HOT))
+            out.push(pulse_rings(pts, count, ACCENT))
         }
-        if !pts.is_empty() {
-            out.push(dots_svg(pts, ACCENT_HOT))
-        }
+        out.push(dots_svg(pts, ACCENT))
     }
 
-    // Overlay series (always crisp lines)
+    // Overlay series
     for i in 1..n_series {
         let other = series_list[i]
         if other.stars.len() > 0 {
             let pts_b = series_path(other, opts.axis, mut_min, mut_max, y_max, left, plot_w, top, plot_h, logscale)
             let color = series_color(i)
-            out.push(line_svg(pts_b, color, false, bottom, 3, true))
+            out.push(line_svg(pts_b, color, false, bottom, "2"))
             out.push(dots_svg(pts_b, color))
         }
     }
 
     // Footer
-    out.push("<text x=\"${left}\" y=\"${height - 28}\" fill=\"${FAINT}\" font-size=\"11\" letter-spacing=\"1.4\" font-family=\"${FONT}\">GENERATED BY BLOOD-STARS  ·  NATIVE BLOOD 0.0.26  ·  STYLE ${std.text.ascii_upper_str(style_name(opts.style))}${log_suffix(logscale)}</text>")
-    out.push("<text x=\"${right}\" y=\"${height - 28}\" text-anchor=\"end\" fill=\"${FAINT}\" font-size=\"11\" letter-spacing=\"1.4\" font-family=\"${FONT}\">${escape_xml(axis_name(opts.axis).upper())} AXIS</text>")
+    out.push("<text x=\"${right}\" y=\"${height - 22}\" text-anchor=\"end\" fill=\"${FAINT}\" font-size=\"10\" letter-spacing=\"1.2\" font-family=\"${FONT}\">blood-stars · ${style_name(opts.style)}${log_suffix(logscale)}</text>")
     out.push("</svg>\n")
     apply_theme(out, opts.theme)
 }
