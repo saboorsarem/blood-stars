@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="docs/assets/icon-256.png" alt="blood-stars" width="112">
-</p>
-
 <h1 align="center">blood-stars</h1>
 
 <p align="center">
@@ -14,7 +10,10 @@
 </p>
 
 <p align="center">
-  <b>Native, zero-FFI star-history charts for GitHub repositories — written in Blood.</b><br>
+  <img src="docs/assets/social-preview.png" alt="blood-stars — native, zero-FFI star-history charts for GitHub repositories, written in Blood" width="900">
+</p>
+
+<p align="center">
   One binary: a CLI that writes SVG, and a live <code>GET /v1/chart</code> endpoint you can embed in an
   <code>&lt;img&gt;</code> tag.
 </p>
@@ -567,11 +566,18 @@ Honest status is tracked in [GAP_ANALYSIS.md](GAP_ANALYSIS.md):
 
 ## Brand assets
 
+<p align="center">
+  <img src="docs/assets/icon-transparency.png" alt="blood-stars icon on dark, light and grey backgrounds at 256, 128 and 64 pixels" width="420">
+</p>
+
+<p align="center"><sub>The icon is transparent: the droplet, orbit, spark and glowing red frame survive on dark, light and grey backgrounds.</sub></p>
+
 | File | Use |
 |---|---|
 | `docs/assets/icon-1024.png`, `icon-512.png`, `icon-256.png`, `icon-128.png`, `icon-64.png`, `icon-32.png` | App icon / repository mark (droplet, orbit, spark) at every size, transparent background |
 | `docs/assets/favicon.ico` | Favicon |
-| `docs/assets/social-preview.png` | 1280x640 social card (droplet icon, wordmark, tagline) |
+| `docs/assets/social-preview.png` | 1280x640 social card / README banner (icon, wordmark, tagline) |
+| `docs/assets/icon-transparency.png` | Reference sheet: the icon on dark, light and grey backgrounds |
 
 The icon uses #ff4d63 on #000000 with the same red accent as the charts.
 
