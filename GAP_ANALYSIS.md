@@ -1,4 +1,4 @@
-# Gap analysis — blood-stars v0.2.0 (web-first)
+# Gap analysis — blood-stars v0.3.0
 
 This document records what is implemented, what is deferred, and what is
 blocked by constraints. It is intentionally blunt: no feature is claimed unless
@@ -41,6 +41,7 @@ it is implemented and tested.
 | CI Windows | Done | `.github/workflows/windows.yml` (check, lint, test, build, offline integration) |
 | Release v0.1.0 | Withdrawn | GitHub release and tag deleted 2026-12-30: the CLI-only build's Windows binary did not run on Windows. The release workflow still exists for the next tag |
 | Release v0.2.0 | Done | Web endpoint first: `--serve`, `GET /v1/chart`, renderer themes/legend/log scale, endpoint docs. Tag `v0.2.0`; release assets built by `.github/workflows/release.yml` |
+| Release v0.3.0 | Done | 30-week star history, native HTTPS through `tls.awslc`, `--allow-repo`, the composite Action, the minimal chart redesign, macOS asset. Tag `v0.3.0` |
 | Real chart for saboorsarem/Blood-Office | Done | `docs/star-history.svg`, 149 stars, first `2026-12-26T21:56:14Z`, last `2026-12-29T22:45:26Z` |
 | Pure Blood, no C/Rust/TS/Node/FFI | Done for tool code | Only `.blood` sources in `src/`; shell script only runs CLI + Python validation |
 | MIT license | Done | `LICENSE` |
@@ -87,7 +88,7 @@ it is implemented and tested.
   52646919371, 2026-12-30). Local gates are `blood check`,
   `blood lint src/` (0 findings) and the 36 VM tests.
 
-## Deferred / not implemented in v0.2.0
+## Deferred / not implemented in v0.3.0
 
 ### PNG rasterization (optional in the brief)
 
@@ -163,7 +164,7 @@ it is implemented and tested.
 - **Status:** Two series max (primary + `--compare`). More would need a legend
   layout and palette extension; deferred.
 
-## Verification checklist (v0.2.0)
+## Verification checklist (v0.3.0)
 
 - `blood check` — ok
 - `blood lint src/` — `0 lint findings`

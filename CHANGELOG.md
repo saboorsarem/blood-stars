@@ -6,85 +6,70 @@ All notable changes to `blood-stars` are documented here. The format follows
 
 ## [Unreleased]
 
-### Added
+## [0.3.0] — 2026-12-31
 
-- Native HTTPS: `--serve --tls-cert cert.pem --tls-key key.pem` terminates TLS
-  1.3 itself through Blood 0.0.28's `tls.awslc` backend (statically linked
-  AWS-LC), read through `tls.io`. No reverse proxy required; the certificate
-  chain must be a CA-issued leaf.
+Second feature release: 30-week star history, native HTTPS, a repository allow
+list, the composite GitHub Action, the minimal chart redesign, and the docs and
+badges that go with them.
+
+### Added
 
 - Star data now comes from `GET /repos/{owner}/{name}/stargazers/history` (weekly
   buckets of daily counts for the last 30 weeks) plus `GET /repos/{owner}/{name}`
   for the real total, so the 5,000-star pagination ceiling is gone and charts
   work for any public repository, not only ones you own. Older stars become a
   flat baseline and the CLI prints a warning.
+- Native HTTPS: `--serve --tls-cert cert.pem --tls-key key.pem` terminates TLS
+  1.3 itself through Blood 0.0.28's `tls.awslc` backend (statically linked
+  AWS-LC), read through `tls.io`. No reverse proxy required; the certificate
+  chain must be a CA-issued leaf.
 - CLI option parity with the endpoint: `--theme`, `--legend`, `--logscale`,
-  `--releases`. `--repo` is now required (or `--input` / `--serve`); the
-  personal default repository is gone and running bare prints help.
+  `--releases`. `--repo` is now required (or `--input` / `--serve`); the personal
+  default repository is gone and running bare prints help.
 - `--allow-repo LIST` (and `ServeOptions.allow`) restricts which repositories
   `--serve` will chart: exact slugs or `owner/*` prefixes; others get
   `403 repo_not_allowed`.
-- A fresh on-disk cache (under six hours old) is served without calling GitHub;
-  a live fetch only happens when the cache is older or missing.
+- A fresh on-disk cache (under six hours old) is served without calling GitHub; a
+  live fetch only happens when the cache is older or missing.
 - `action.yml`: composite GitHub Action that builds blood-stars and renders a
   chart from workflow inputs.
 - `Dockerfile` (multi-stage) and `.dockerignore` for `docker run` deployments;
   macOS binaries are attached to releases.
-- README "Start here" block, refreshed data-source and authentication sections,
-  updated option table and test badge.
-
-### Changed
-
-- `HEAD` requests now return headers only (no body). CORS advertises
-  `GET, HEAD, OPTIONS`.
-- The response cache is keyed by the parsed, normalised parameters, so junk
-  query strings (`&cb=17`) can no longer bypass it; failed responses are cached
-  for 60 seconds.
-- The GitHub token is written to a curl config file inside a 0700 temp directory
-  and passed with `-K` instead of appearing in the process arguments.
-
-- Project icon set in `docs/assets/`: `icon-1024.png` down to `icon-32.png`
-  (droplet, orbit and spark mark) with a transparent background that keeps the
-  glowing red frame, a multi-size `favicon.ico`, and a 1280x640
-  `social-preview.png` built from the icon, the wordmark and the tagline.
-- Light-mode icon variants (`icon-light-*.png`): denser red and crisper edges so
-  the mark reads on white; the README header picks the right one with `<picture>`
-  based on the viewer's colour scheme.
-- Self-hosted flat badges in `docs/assets/badges/` (release, license, Blood
-  version, VM tests, endpoint, no FFI) so the README needs no external badge
+- Deployment guide in the README: systemd, Docker/PaaS and LAN-plus-tunnel
+  self-hosting for `blood-stars --serve`, plus the two honest edge options (CDN
+  in front of a self-hosted origin, or pre-rendering SVG files with the CLI in
+  CI). Edge function hosting itself is recorded as blocked.
+- Self-hosted flat badges, the icon set (light and dark variants, favicon,
+  social preview) and theme previews, so the README needs no external badge
   service.
-- Theme previews in `docs/assets/theme-dark.svg`, `theme-light.svg` and a
-  two-repository log-scale sample in `docs/assets/preview-overlay.svg`.
-- README restructured: centred logo and badge row, table of contents, a "What it
-  does" matrix, "How it works" pipeline, a themes table and the design tokens.
+- Five more VM tests (32 total) covering the minimal layout, legend visibility
+  and position, log grid, release markers and theme repaint, and regenerated
+  `docs/star-history.svg`, `docs/stars-badge.svg` and the style previews from the
+  149-star Blood Office snapshot.
 
 ### Changed
 
-- Minimal chart redesign: one shared layout for all four styles — a single
-  title, a subtle subtitle, one large latest-count value, three to five light
-  horizontal gridlines, five small x labels, a hairline baseline and one end
-  dot per series. Removed the decorative sparkles, glow and drop-shadow
-  filters, the gradient background and panel, the framed count pill, and the
-  axis caption rows.
+- Minimal chart redesign: one shared layout for all four styles — a single title,
+  a subtle subtitle, one large latest-count value, three to five light horizontal
+  gridlines, five small x labels, a hairline baseline and one end dot per series.
+  Removed the decorative sparkles, glow and drop-shadow filters, the gradient
+  background and panel, the framed count pill and the axis caption rows.
 - `pulse` is now the accent line with a single ring around the last point, and
   `bars` draws up to 24 flat accent bars with no gradient or highlight strip.
-- The legend is a flat dot-and-label row, drawn only when more than one series
-  is present, and sits between the subtitle and the plot (or in a bottom
-  corner when asked).
-- Logarithmic scaling now uses an interpolated log2 mapping, so intermediate
-  values land between the powers-of-ten grid lines instead of pinning to the top.
+- The legend is a flat dot-and-label row, drawn only when more than one series is
+  present, and sits between the subtitle and the plot (or in a bottom corner when
+  asked).
+- Logarithmic scaling uses an interpolated log2 mapping, so intermediate values
+  land between the powers-of-ten grid lines instead of pinning to the top.
+- `HEAD` requests now return headers only (no body). CORS advertises
+  `GET, HEAD, OPTIONS`.
+- The response cache is keyed by the parsed, normalised parameters, so junk query
+  strings (`&cb=17`) can no longer bypass it; failed responses are cached for 60
+  seconds.
+- The GitHub token is written to a curl config file inside a 0700 temp directory
+  and passed with `-K` instead of appearing in the process arguments.
 - `--no-particles` is still accepted but no longer changes the output.
 
-### Added
-
-- Deployment guide in the README: systemd, Docker/PaaS and LAN-plus-tunnel
-  self-hosting for `blood-stars --serve`, plus the two honest edge options
-  (CDN in front of a self-hosted origin, or pre-rendering SVG files with the
-  CLI in CI). Edge function hosting itself is recorded as blocked.
-- Five more VM tests (32 total) covering the minimal layout, legend visibility
-  and position, log grid, release markers and theme repaint.
-- Regenerated `docs/star-history.svg`, `docs/stars-badge.svg` and the four
-  style previews in `docs/assets/` from the 149-star Blood Office snapshot.
 
 ## [0.2.0] — 2026-12-30
 

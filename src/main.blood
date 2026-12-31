@@ -1,6 +1,6 @@
 namespace bloodstars
 
-pub const VERSION: str = "0.2.0"
+pub const VERSION: str = "0.3.0"
 const DEFAULT_CACHE_DIR: str = ".blood-stars-cache"
 
 @derive(Show)

@@ -9,7 +9,7 @@
 <h1 align="center">blood-stars</h1>
 
 <p align="center">
-  <img src="docs/assets/badges/version.svg" alt="release v0.2.0">
+  <img src="docs/assets/badges/version.svg" alt="release v0.3.0">
   <img src="docs/assets/badges/license.svg" alt="license MIT">
   <img src="docs/assets/badges/blood.svg" alt="written in Blood 0.0.28">
   <img src="docs/assets/badges/tests.svg" alt="36 VM tests passing">
@@ -172,7 +172,7 @@ blood test --engine vm --all-reaching
 blood build bloodstars.main -o blood-stars
 ```
 
-> **Release status:** `v0.2.0` is the current release (web-first: the CLI plus
+> **Release status:** `v0.3.0` is the current release (web-first: the CLI plus
 > the live endpoint). The earlier `v0.1.0` release and tag were removed on
 > 2026-12-30 — that build shipped the CLI only and its Windows binary did not run
 > on Windows. Each release attaches:
@@ -245,7 +245,7 @@ blood-stars --repo saboorsarem/Blood-Office --offline --json
 | `--allow-repo LIST` | Comma separated repos the server may chart (`owner/name` or `owner/*`) |
 | `--tls-cert PATH` | PEM certificate chain; with `--tls-key`, `--serve` answers HTTPS itself |
 | `--tls-key PATH` | PEM private key for `--tls-cert` |
-| `--version` | Print `blood-stars 0.2.0` |
+| `--version` | Print `blood-stars 0.3.0` |
 | `--help`, `-h` | Show help |
 
 Exit codes: `0` success, `1` runtime/input error, `2` is not used.
@@ -374,7 +374,7 @@ blood-stars --serve --port 8787 --cache-dir .blood-stars-cache
 | Route | Result |
 |---|---|
 | `GET /v1/chart` (alias `GET /chart`) | Chart SVG (`format=svg`, default) or JSON summary (`format=json`) |
-| `GET /health`, `GET /` | `{"status": "ok", "service": "blood-stars", "version": "0.2.0"}` |
+| `GET /health`, `GET /` | `{"status": "ok", "service": "blood-stars", "version": "0.3.0"}` |
 
 Query parameters:
 

@@ -36,6 +36,17 @@ jobs:
           sh /tmp/install.sh --version "$BLOOD_VERSION"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
+      - name: Check the tag matches the package version
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#v}"
+          pkg="$(awk -F'"' '/^ *version:/ {print $2; exit}' package.blood)"
+          if [ "$tag" != "$pkg" ]; then
+            echo "release: tag v${tag} does not match package.blood version ${pkg}" >&2
+            exit 1
+          fi
+
+
       - name: Check, lint, test, build and verify
         run: |
           set -euo pipefail
@@ -202,76 +213,24 @@ jobs:
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
-          cat > RELEASE_NOTES.md <<'NOTES_EOF'
-          # blood-stars __TAG__
-
-          Web-first release of the native, zero-FFI star-history chart generator written
-          in Blood 0.0.28. Same single binary: the CLI plus a live HTTP chart endpoint.
-
-          ## What is new
-
-          - `blood-stars --serve [--port 8787] [--host 127.0.0.1] [--cache-ttl 600]` runs a
-            pure-Blood HTTP/1.1 server (std.sys.Net, no FFI, no second binary).
-          - `GET /v1/chart` (alias `GET /chart`) returns a chart SVG or a JSON summary;
-            `GET /health` returns a status payload.
-          - Parameters: `repo` (repeatable or comma-separated, up to 8 for a multi-repo
-            overlay), `style`, `theme` (blood/dark/light), `timeline`, `logscale`,
-            `releases`, `legend` (four corners or none), `badge`, `from`, `to`, `title`,
-            `compare`, `format=svg|json`.
-          - Errors are JSON `{"error","message"}` with 400 `bad_param` / `invalid_repo` /
-            `too_many_repos`, 404 `not_found` / `no_stars`, 405 `method_not_allowed`,
-            429 `rate_limited`, 502 `upstream_failed`, 503 `no_data`.
-          - Responses carry `Access-Control-Allow-Origin: *` and
-            `Cache-Control: public, max-age=300`; successes are cached in memory for
-            `--cache-ttl` seconds on top of the on-disk star cache.
-
-          ## Quick start
-
-          ```sh
-          blood-stars --repo saboorsarem/Blood-Office --out star-history.svg
-          blood-stars --serve --port 8787 --cache-dir .blood-stars-cache
-          curl 'http://127.0.0.1:8787/v1/chart?repo=saboorsarem/Blood-Office&style=pulse'
-          curl 'http://127.0.0.1:8787/v1/chart?repo=saboorsarem/Blood-Office&format=json'
-          ```
-
-          Embed on a site you host yourself (replace the host with your own; no public
-          deployment is claimed by this project):
-
-          ```html
-          <img src="https://charts.example.com/v1/chart?repo=saboorsarem/Blood-Office&style=pulse"
-               width="1200" alt="Blood Office GitHub star history">
-          ```
-
-          Live GitHub fetch requires a token (`GITHUB_TOKEN`, `GH_TOKEN`, or
-          `gh auth login`) and the system `curl` binary. `--input` and `--offline` modes
-          are fully native, and `--serve --offline` answers from the on-disk cache without
-          touching the network.
-
-          ## Assets
-
-          | Asset | Description |
-          |---|---|
-          | `blood-stars-linux-x86_64` | Linux x86-64 binary (CLI + `--serve`) |
-          | `blood-stars-windows-x86_64.exe` | Windows x64 binary (CLI + `--serve`) |
-          | `blood-stars-macos-x86_64` | macOS x86-64 binary (CLI + `--serve`) |
-          | `star-history.svg` | Sample chart for `saboorsarem/Blood-Office` |
-          | `stars-badge.svg` | Sample stars badge |
-          | `README.md`, `LICENSE`, `CHANGELOG.md` | Documentation |
-          | `SHA256SUMS.txt` | SHA-256 checksums for all release assets |
-
-          Verify downloads with `sha256sum -c SHA256SUMS.txt` (Linux) or
-          `certutil -hashfile <file> SHA256` (Windows).
-
-          ## Known limits
-
-          - PNG rasterization is **blocked**: the endpoint serves SVG and JSON only.
-          - The `v0.1.0` release was withdrawn (its CLI-only Windows binary did not run on
-            Windows); this release supersedes it.
-          - Release markers (`releases=1`) need one extra GitHub API call per chart.
-
-          NOTES_EOF
-          sed -i "s/__TAG__/${tag}/g" RELEASE_NOTES.md
-          head -1 RELEASE_NOTES.md
+          version="${tag#v}"
+          awk -v ver="$version" '
+            index($0, "## [" ver "]") == 1 {inside=1; next}
+            inside && index($0, "## [") == 1 {exit}
+            inside {print}
+          ' CHANGELOG.md > /tmp/section.md
+          if [ ! -s /tmp/section.md ]; then
+            echo "release: CHANGELOG.md has no section for ${version}" >&2
+            exit 1
+          fi
+          {
+            echo "# blood-stars ${tag}"
+            echo
+            cat /tmp/section.md
+            echo
+            cat docs/release-assets.md
+          } > RELEASE_NOTES.md
+          head -5 RELEASE_NOTES.md
 
       - name: Create or update GitHub release
         env:

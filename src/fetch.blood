@@ -72,7 +72,7 @@ fn drop_config(path: str) -> bool needs { std.sys.Fs } {
 
 fn curl_command(url: str, accept: str, auth: str) -> (std.sys.Command, str) needs { std.sys.Fs, std.sys.Env } {
     let cmd = std.sys.command("curl")
-    let args: Vec<str> = ["-sS", "-f", "--max-time", "30", "-H", "User-Agent: blood-stars/0.2.0"]
+    let args: Vec<str> = ["-sS", "-f", "--max-time", "30", "-H", "User-Agent: blood-stars/0.3.0"]
     if !accept.is_empty() { args.push("-H"); args.push("Accept: ${accept}") }
     let config = header_config(auth)
     if !config.is_empty() { args.push("-K"); args.push(config.clone()) }

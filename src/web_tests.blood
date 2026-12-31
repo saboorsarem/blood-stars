@@ -163,7 +163,7 @@ test "health payload names the service and version" {
     let body = health_json()
     assert std.text.contains(body, "\"status\": \"ok\"")
     assert std.text.contains(body, "\"service\": \"blood-stars\"")
-    assert std.text.contains(body, "\"version\": \"0.2.0\"")
+    assert std.text.contains(body, "\"version\": \"0.3.0\"")
 }
 
 test "escapes error messages inside JSON bodies" {
