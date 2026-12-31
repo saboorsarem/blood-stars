@@ -21,12 +21,15 @@ OUT="target/integration"
 rm -rf "$OUT"
 mkdir -p "$OUT/cache"
 
+VERSION="$(awk -F'"' '/^ *version:/ {print $2; exit}' package.blood)"
+export VERSION
+
 fail() { echo "FAIL: $*" >&2; exit 1; }
 pass() { echo "ok - $*"; }
 
 # 1. Version and help
 "$BIN" --version > "$OUT/version.txt"
-grep -q '^blood-stars 0\.2\.0$' "$OUT/version.txt" || fail "unexpected version output"
+grep -q "^blood-stars ${VERSION}$" "$OUT/version.txt" || fail "unexpected version output"
 "$BIN" --help > "$OUT/help.txt"
 grep -q 'USAGE:' "$OUT/help.txt" || fail "help is missing USAGE"
 grep -q -- '--style' "$OUT/help.txt" || fail "help is missing --style"
@@ -47,7 +50,8 @@ from pathlib import Path
 out = Path(sys.argv[1])
 summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
 assert summary["tool"] == "blood-stars", summary
-assert summary["version"] == "0.2.0", summary
+import os
+assert summary["version"] == os.environ["VERSION"], summary
 assert summary["stars"] == 12, summary
 assert summary["repo"] == "saboorsarem/Blood-Office", summary
 assert summary["first_star"] == "2026-12-26T03:15:00Z", summary
@@ -216,7 +220,7 @@ from pathlib import Path
 out = Path(sys.argv[1])
 data = json.loads((out / "chart.json").read_text(encoding="utf-8"))
 assert data["tool"] == "blood-stars", data
-assert data["version"] == "0.2.0", data
+assert data["version"] == os.environ["VERSION"], data
 assert data["theme"] == "dark", data
 assert data["logscale"] is True, data
 assert len(data["series"]) == 2, data
