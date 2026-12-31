@@ -11,8 +11,8 @@
 <p align="center">
   <img src="docs/assets/badges/version.svg" alt="release v0.2.0">
   <img src="docs/assets/badges/license.svg" alt="license MIT">
-  <img src="docs/assets/badges/blood.svg" alt="written in Blood 0.0.26">
-  <img src="docs/assets/badges/tests.svg" alt="32 VM tests passing">
+  <img src="docs/assets/badges/blood.svg" alt="written in Blood 0.0.28">
+  <img src="docs/assets/badges/tests.svg" alt="36 VM tests passing">
   <img src="docs/assets/badges/endpoint.svg" alt="HTTP endpoint GET /v1/chart">
   <img src="docs/assets/badges/ffi.svg" alt="no FFI">
 </p>
@@ -32,6 +32,29 @@
 
 <p align="center"><sub>Real output for <code>saboorsarem/Blood-Office</code> — 154 stars, generated from GitHub star-count data on 2026-12-30.</sub></p>
 
+## Start here
+
+Try it in the browser — no install: **<https://saboorsarem.com/#live-chart>** (the same
+`/v1/chart` logic, served from the site's edge function), or use the CLI:
+
+```sh
+blood build bloodstars.main -o blood-stars                                   # 1. build
+./blood-stars --repo owner/name --out star-history.svg                      # 2. chart a repo
+./blood-stars --serve --port 8787 && open 'http://127.0.0.1:8787/v1/chart?repo=owner/name'  # 3. or serve it live
+```
+
+Prebuilt Linux and Windows binaries are attached to every release. Build needs
+Blood 0.0.28 and Clang 16+; live fetching needs the `curl` binary at runtime.
+
+Embed the result in any README with one line:
+
+```html
+<img src="https://your-host/v1/chart?repo=owner/name&amp;style=area" width="1200" alt="star history">
+```
+
+Everything else — endpoint parameters, themes, self-hosting, architecture — is
+below or in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ## Contents
 
 - [Quick start](#quick-start)
@@ -50,7 +73,7 @@
 ## Quick start
 
 ```sh
-# Build (Blood 0.0.26 + Clang 16+, needs the curl binary at runtime for live fetches)
+# Build (Blood 0.0.28 + Clang 16+, needs the curl binary at runtime for live fetches)
 blood check && blood lint src/ && blood test --engine vm --all-reaching
 blood build bloodstars.main -o blood-stars
 
@@ -138,7 +161,7 @@ layers, error model and layout coordinates.
 
 ## Install / build
 
-Requires **Blood 0.0.26** and Clang 16+. The toolchain pin lives in
+Requires **Blood 0.0.28** and Clang 16+. The toolchain pin lives in
 `package.blood` and `package.lock` has zero external dependencies.
 
 ```sh
@@ -194,11 +217,15 @@ blood-stars --repo saboorsarem/Blood-Office --offline --json
 
 | Option | Meaning |
 |---|---|
-| `--repo OWNER/NAME` | Repository to chart (default `saboorsarem/Blood-Office`) |
+| `--repo OWNER/NAME` | Repository to chart (required unless `--input` or `--serve`) |
 | `--input PATH` | Read star timestamps from local JSON instead of fetching |
 | `--out PATH` | Output SVG path, or `-` for stdout (default `star-history.svg`) |
 | `--style STYLE` | `line`, `area`, `bars`, `pulse` (default `area`) |
 | `--axis MODE` | `date` or `timeline` (default `date`) |
+| `--theme THEME` | `blood`, `dark` or `light` (default `blood`) |
+| `--legend POS` | `top-left`, `top-right`, `bottom-left`, `bottom-right`, `none` |
+| `--logscale` | Logarithmic star axis |
+| `--releases` | Draw vertical markers for the repository's releases |
 | `--title TEXT` | Chart title (default repository slug) |
 | `--compare OWNER/NAME` | Overlay a second repository |
 | `--from YYYY-MM-DD` | Keep stars on or after this UTC date |
@@ -214,6 +241,7 @@ blood-stars --repo saboorsarem/Blood-Office --offline --json
 | `--port N` | Port for `--serve` (default `8787`) |
 | `--host ADDR` | IPv4 address to bind for `--serve` (default `127.0.0.1`) |
 | `--cache-ttl SECONDS` | In-memory response cache TTL for `--serve` (default `600`) |
+| `--allow-repo LIST` | Comma separated repos the server may chart (`owner/name` or `owner/*`) |
 | `--version` | Print `blood-stars 0.2.0` |
 | `--help`, `-h` | Show help |
 
@@ -249,29 +277,37 @@ Design tokens: background `#0a0a10`, text `#f5f6fa`, muted `#9aa3b8`, faint
 `#22c55e` / `#f472b6` / `#38bdf8`. Only the CLI writes charts; the endpoint adds
 `theme`, `legend`, `logscale` and `releases` as query parameters.
 
-## GitHub API authentication
+## GitHub star data and authentication
 
-The GitHub stargazers endpoint currently requires authentication (unauthenticated
-requests return `401 Requires authentication`). blood-stars resolves a token in
-this order:
+Star counts come from two public GitHub REST endpoints:
+
+- `GET /repos/{owner}/{name}/stargazers/history` — weekly buckets with per-day
+  star counts for the last 30 weeks. GitHub closed the public stargazer list in
+  2026, so older per-star timestamps are no longer available to anyone.
+- `GET /repos/{owner}/{name}` — the repository's real star count.
+
+Stars older than the 30-week window become a flat baseline at the start of the
+window, and the CLI prints a warning when a chart is drawn that way.
+
+Both endpoints work without a token at 60 requests per hour per IP. A token
+raises the limit and is resolved in this order:
 
 1. `GITHUB_TOKEN` environment variable
 2. `GH_TOKEN` environment variable
 3. `gh auth token` (if the GitHub CLI is installed and logged in)
 
-If no token is available, live fetch fails with a clear message; use
-`--offline` with a cache file or `--input` with a local JSON file.
-
-The request is made with the system `curl` binary so the project stays pure
+Requests are made with the system `curl` binary so the project stays pure
 Blood with no FFI/TLS code. `curl` is present on Windows 10/11 and mainstream
-Linux distributions. Only the `stargazers` (and optional search rank) endpoints
-are called; the token is passed in an `Authorization` header and never written
-to cache or output.
+Linux distributions. The token is written to a private curl config file in a
+0700 temp directory and passed with `-K`, so it never appears in the process
+arguments, and it is never written to cache or output.
 
-**GitHub Actions note:** the built-in `secrets.GITHUB_TOKEN` is an installation
-token and receives `403` from the stargazers endpoint (observed in CI). For a
-scheduled workflow, store a user-owned personal access token as a repository
-secret (for example `BLOOD_STARS_TOKEN`, classic scope `public_repo`) and pass
+On a public server, use a public-only token (classic `public_repo` or a
+fine-grained read-only token) and restrict the repositories it will chart.
+
+**GitHub Actions note:** the built-in `secrets.GITHUB_TOKEN` works for the
+public history endpoints. For a scheduled workflow store a user-owned personal
+access token as a repository secret (for example `BLOOD_STARS_TOKEN`) and pass
 it as `GITHUB_TOKEN`; see `docs/examples/star-history.yml`.
 
 ## Input JSON formats
@@ -520,16 +556,19 @@ Operational notes for any deployment:
 
 - Bind `127.0.0.1` (the default) and let a reverse proxy terminate TLS; pass
   `--host 0.0.0.0` only when you mean to expose the port directly.
-- Provide `GITHUB_TOKEN` (or `GH_TOKEN`) in the service environment. Without a
-  token GitHub allows 60 requests per hour per IP and the endpoint answers `429`
-  when the budget is spent.
+- A token (`GITHUB_TOKEN` or `GH_TOKEN`) is optional: without one GitHub allows
+  60 requests per hour per IP and the endpoint answers `429` when the budget is
+  spent. On a shared server use a public-only token, and add
+  `--allow-repo "owner/name,owner/*"` to limit which repositories the endpoint
+  will chart.
 - Successful responses are cached in memory for `--cache-ttl` seconds (600 by
   default) and every repository is cached on disk under `--cache-dir`, so a
   restart keeps working; start with `--offline` to serve cached data only and
   never call GitHub.
-- Each uncached request fetches up to 50 pages of stargazers per repository;
-  keep `repo` lists short (the limit is 8) and prefer one shared server over
-  per-page requests.
+- Each uncached request makes two GitHub calls per repository (star history and
+  repository metadata) and is cached by the parsed parameters, so junk query
+  strings cannot bypass the cache; failed lookups are cached for 60 seconds and
+  a disk cache younger than six hours is reused without calling GitHub.
 
 ## Testing
 
@@ -575,8 +614,11 @@ Honest status is tracked in [GAP_ANALYSIS.md](GAP_ANALYSIS.md):
   single static ring around the last point, not a moving effect.
 - **Rank**: approximate (`total_count + 1` from GitHub search for repos with
   more stars); optional and subject to GitHub search rate limits.
-- **Live fetch dependency**: system `curl` plus a GitHub token. Offline and
-  `--input` modes are fully native Blood.
+- **Live fetch dependency**: system `curl`; a GitHub token is optional (public
+  endpoints, 60 requests per hour per IP). Offline and `--input` modes are fully
+  native Blood.
+- **30-week window**: GitHub only publishes weekly star buckets for the last 30
+  weeks. Longer histories start from a baseline count, not real timestamps.
 
 ## Brand assets
 

@@ -1,0 +1,6 @@
+.git
+.github
+.blood-win
+target
+*.svg
+tests/fixtures

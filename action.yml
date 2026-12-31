@@ -1,0 +1,106 @@
+name: blood-stars chart
+description: Render a GitHub star-history SVG for a repository with blood-stars (Blood, zero FFI).
+branding:
+  icon: activity
+  color: red
+
+inputs:
+  repo:
+    description: Repository to chart, as owner/name.
+    required: true
+  out:
+    description: Path of the SVG file to write.
+    required: false
+    default: star-history.svg
+  style:
+    description: Chart style — line, area, bars or pulse.
+    required: false
+    default: area
+  theme:
+    description: Chart theme — blood, dark or light.
+    required: false
+    default: blood
+  legend:
+    description: Legend corner — top-left, top-right, bottom-left, bottom-right or none.
+    required: false
+    default: top-left
+  logscale:
+    description: Use a logarithmic star axis ("true" or "false").
+    required: false
+    default: "false"
+  releases:
+    description: Draw vertical release markers ("true" or "false").
+    required: false
+    default: "false"
+  from:
+    description: Keep stars on or after this date (YYYY-MM-DD, UTC).
+    required: false
+    default: ""
+  to:
+    description: Keep stars on or before this date (YYYY-MM-DD, UTC).
+    required: false
+    default: ""
+  compare:
+    description: Second repository to overlay, as owner/name.
+    required: false
+    default: ""
+  badge:
+    description: Optional path for a shields-style stars badge SVG.
+    required: false
+    default: ""
+  token:
+    description: GitHub token; the public star-history endpoints work without one at 60 requests per hour.
+    required: false
+    default: ${{ github.token }}
+  blood-version:
+    description: Blood toolchain version used to build the binary.
+    required: false
+    default: "0.0.28"
+
+runs:
+  using: composite
+  steps:
+    - name: Install system packages
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends clang lld curl ca-certificates
+
+    - name: Install Blood ${{ inputs.blood-version }}
+      shell: bash
+      env:
+        BLOOD_VERSION: ${{ inputs.blood-version }}
+      run: |
+        set -euo pipefail
+        curl -fsSL --retry 4 -o /tmp/blood-install.sh "https://raw.githubusercontent.com/anomalyco/blood/v${BLOOD_VERSION}/tools/install/install.sh"
+        sh /tmp/blood-install.sh --version "$BLOOD_VERSION"
+        echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+    - name: Build and run blood-stars
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        IN_REPO: ${{ inputs.repo }}
+        IN_OUT: ${{ inputs.out }}
+        IN_STYLE: ${{ inputs.style }}
+        IN_THEME: ${{ inputs.theme }}
+        IN_LEGEND: ${{ inputs.legend }}
+        IN_LOGSCALE: ${{ inputs.logscale }}
+        IN_RELEASES: ${{ inputs.releases }}
+        IN_FROM: ${{ inputs.from }}
+        IN_TO: ${{ inputs.to }}
+        IN_COMPARE: ${{ inputs.compare }}
+        IN_BADGE: ${{ inputs.badge }}
+      run: |
+        set -euo pipefail
+        blood build "$GITHUB_ACTION_PATH/src/main.blood" -o "$RUNNER_TEMP/blood-stars"
+        args=(--repo "$IN_REPO" --out "$IN_OUT" --style "$IN_STYLE" --theme "$IN_THEME" --legend "$IN_LEGEND")
+        if [ "$IN_LOGSCALE" = "true" ]; then args+=(--logscale); fi
+        if [ "$IN_RELEASES" = "true" ]; then args+=(--releases); fi
+        if [ -n "$IN_FROM" ]; then args+=(--from "$IN_FROM"); fi
+        if [ -n "$IN_TO" ]; then args+=(--to "$IN_TO"); fi
+        if [ -n "$IN_COMPARE" ]; then args+=(--compare "$IN_COMPARE"); fi
+        if [ -n "$IN_BADGE" ]; then args+=(--badge "$IN_BADGE"); fi
+        "$RUNNER_TEMP/blood-stars" "${args[@]}"

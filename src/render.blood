@@ -440,27 +440,35 @@ priv fn release_marks(releases: Vec<i64>, t_min: i64, t_max: i64, left: i64, plo
 priv fn legend_svg(series_list: Vec<bloodstars.data.StarSeries>, pos: LegendPos, left: i64, right: i64, top: i64, bottom: i64) -> str {
     let out = ""
     if pos is .Off { return out }
-    if series_list.len() < 2 { return out }
+    let n = series_list.len()
+    if n == 0 { return out }
     let widths = Vec.new<i64>()
     let labels = Vec.new<str>()
-    let mut_total: i64 = 0
-    for i in 0..series_list.len() {
+    let inner: i64 = 0
+    for i in 0..n {
         let s = series_list[i]
         let base = if s.repo.is_empty() {
             if i == 0 { "primary" } else { "compare" }
         } else { s.repo.clone() }
         let label = "${base} · ${s.stars.len()}"
-        let w = 14 + label.len().to_i64() * 7
+        let w = 18 + label.len().to_i64() * 7
         widths.push(w)
         labels.push(label)
-        mut_total += w + 14
+        inner += w + 16
     }
-    let y: i64 = if pos is .BottomLeft || pos is .BottomRight { bottom - 34 } else { top - 16 }
-    let mut_x: i64 = if pos is .TopRight || pos is .BottomRight { right - mut_total + 14 } else { left }
+    let box_w = inner + 6
+    let box_h: i64 = 32
+    let pad: i64 = 16
+    let at_right = pos is .TopRight || pos is .BottomRight
+    let at_bottom = pos is .BottomLeft || pos is .BottomRight
+    let bx = if at_right { right - box_w - pad } else { left + pad }
+    let by = if at_bottom { bottom - box_h - pad } else { top + pad }
+    out.push("<rect x=\"${bx}\" y=\"${by}\" width=\"${box_w}\" height=\"${box_h}\" rx=\"9\" fill=\"${BG}\" fill-opacity=\"0.86\" stroke=\"${MUTED}\" stroke-opacity=\"0.32\"/>")
+    let mut_x = bx + 13
     for i in 0..labels.len() {
-        out.push("<circle cx=\"${mut_x + 3}\" cy=\"${y - 4}\" r=\"4\" fill=\"${series_color(i)}\"/>")
-        out.push("<text x=\"${mut_x + 14}\" y=\"${y}\" fill=\"${MUTED}\" font-size=\"12\" font-family=\"${FONT}\">${escape_xml(labels[i])}</text>")
-        mut_x += widths[i] + 14
+        out.push("<circle cx=\"${mut_x + 4}\" cy=\"${by + 16}\" r=\"4\" fill=\"${series_color(i)}\"/>")
+        out.push("<text x=\"${mut_x + 14}\" y=\"${by + 20}\" fill=\"${MUTED}\" font-size=\"12\" font-family=\"${FONT}\">${escape_xml(labels[i])}</text>")
+        mut_x += widths[i] + 16
     }
     out
 }

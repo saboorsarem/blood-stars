@@ -6,11 +6,14 @@ pub struct ServeOptions {
     pub cache_dir: str = ".blood-stars-cache"
     pub offline: bool = false
     pub ttl: i64 = 600
+    /// Comma separated repo allow-list (`owner/name` or `owner/*`); empty allows all.
+    pub allow: str = ""
 }
 
 fn status_text(status: u16) -> str {
     if status == 200 { return "OK" }
     if status == 400 { return "Bad Request" }
+    if status == 403 { return "Forbidden" }
     if status == 404 { return "Not Found" }
     if status == 405 { return "Method Not Allowed" }
     if status == 429 { return "Too Many Requests" }
@@ -25,10 +28,10 @@ fn now_seconds() -> i64 needs { std.sys.Clock } {
 }
 
 /// Wrap a response in the HTTP/1.1 envelope the server writes to the socket.
-pub fn http_text(resp: bloodstars.web.Response) -> str {
+pub fn http_text(resp: bloodstars.web.Response, head_only: bool) -> str {
     let cache_control = if resp.status == 200 { "public, max-age=300" } else { "no-store" }
-    let head = "HTTP/1.1 ${resp.status} ${status_text(resp.status)}\r\nContent-Type: ${resp.content_type}\r\nContent-Length: ${resp.body.len()}\r\nCache-Control: ${cache_control}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
-    "${head}${resp.body}"
+    let head = "HTTP/1.1 ${resp.status} ${status_text(resp.status)}\r\nContent-Type: ${resp.content_type}\r\nContent-Length: ${resp.body.len()}\r\nCache-Control: ${cache_control}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, HEAD, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
+    if head_only { head } else { "${head}${resp.body}" }
 }
 
 fn route(method: str, target: str, opts: ServeOptions, mut cache: bloodstars.web.Cache) -> bloodstars.web.Response needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
@@ -50,7 +53,7 @@ fn route(method: str, target: str, opts: ServeOptions, mut cache: bloodstars.web
         return bloodstars.web.Response { status: 200, content_type: bloodstars.web.JSON_TYPE, body: bloodstars.web.health_json() }
     }
     if path == "/v1/chart" || path == "/chart" {
-        return bloodstars.web.handle_chart(query, opts.cache_dir, opts.offline, mut cache, now_seconds())
+        return bloodstars.web.handle_chart(query, opts.cache_dir, opts.offline, mut cache, now_seconds(), opts.allow)
     }
     bloodstars.web.json_error(404, "not_found", "unknown path ${path}; try /v1/chart?repo=owner/name")
 }
@@ -96,7 +99,17 @@ pub fn serve(opts: ServeOptions) needs { std.sys.Net, std.sys.Fs, std.sys.Proces
                 route(parts[0], parts[1], opts, mut cache)
             }
         }
-        let payload = http_text(resp)
+        let head_only = false
+        if !request.is_empty() {
+            let head_end = std.text.find(request, "
+") catch { std.NotFound { .. } => request.len() }
+            let head_line = request[0..head_end].clone()
+            let head_parts = std.text.split_whitespace(head_line)
+            if head_parts.len() >= 1 {
+                if std.text.ascii_upper_str(head_parts[0]) == "HEAD" { head_only = true }
+            }
+        }
+        let payload = http_text(resp, head_only)
         let bytes: [u8] = payload
         std.sys.Net.send(conn, bytes) catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("blood-stars: client closed the connection before the response was written") }
         std.sys.Net.close_quiet(move conn)

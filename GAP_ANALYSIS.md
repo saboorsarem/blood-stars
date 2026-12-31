@@ -10,7 +10,7 @@ it is implemented and tested.
 |---|---|---|
 | Input: GitHub repo `owner/name` | Done | `--repo`, `src/fetch.blood`, live test in `tests/integration.sh` |
 | Input: local JSON of star timestamps | Done | `--input`; cache object, stargazer array, plain ISO/epoch arrays; `src/data_tests.blood` |
-| Fetch via GitHub API | Done | Paginated `/stargazers?per_page=100` via system `curl`; token from env or `gh auth token`; 149 stars fetched in live check |
+| Fetch via GitHub API | Done | `GET /repos/{repo}/stargazers/history` (weekly buckets, last 30 weeks) plus `GET /repos/{repo}` for the real total, via system `curl`; optional token from env or `gh auth token`, passed through a private curl config; 122,551 stars for `rust-lang/rust` and 162 for `saboorsarem/Blood-Office` verified live |
 | Offline cached JSON | Done | `.blood-stars-cache/<owner>_<repo>.json`; `--offline`; integration test |
 | Pure Blood SVG generation | Done | `src/render.blood`; no web/Electron/HTML runtime |
 | Blood-themed style | Done | Dark panel, blood-red accent, glow, grid, sparks, droplet mark, latest-count pill |
@@ -34,7 +34,7 @@ it is implemented and tested.
 | Minimal chart design | Done | One shared layout for all four styles: title, subtitle, one value, 3–5 gridlines, hairline baseline, one end dot; no particles, glow or panel gradients. Verified by rendering the 149-star sample and checking the PNG |
 | Deployment guide | Done (docs only) | README: systemd/Docker/PaaS self-hosting plus the edge options (CDN in front, or CLI pre-render to static files). No deployment is performed or claimed |
 | Deterministic SVG output | Done | Two runs byte-identical in integration test and VM test |
-| VM tests | Done | 32 tests, all passing |
+| VM tests | Done | 36 tests, all passing |
 | Shell/integration test | Done | `tests/integration.sh`; fixed fixture + XML/JSON checks + error paths |
 | Lint 0 warnings | Done | `blood lint src/` reports `0 lint findings` |
 | CI Linux | Done | `.github/workflows/linux.yml` (check, lint, test, build, offline integration) |
@@ -85,7 +85,7 @@ it is implemented and tested.
   binary, and both workflows report `ok - HTTP endpoint` plus `27 passed,
   0 failed` and `0 lint findings` (Linux run 52646919510, Windows run
   52646919371, 2026-12-30). Local gates are `blood check`,
-  `blood lint src/` (0 findings) and the 27 VM tests.
+  `blood lint src/` (0 findings) and the 36 VM tests.
 
 ## Deferred / not implemented in v0.2.0
 
@@ -129,7 +129,7 @@ it is implemented and tested.
 
 - **Status:** Live fetch invokes the system `curl` binary.
 - **Why:** Pure-Blood HTTPS would require Blood's `tls`/`http` packages and
-  certificates; TLS in Blood 0.0.26 is early/pre-alpha and networking packages
+  certificates; TLS in Blood 0.0.28 is early/pre-alpha and networking packages
   may pull FFI constraints. Using `curl` keeps the tool zero-FFI and works on
   Windows and Linux CI.
 - **Constraint, not hidden:** Documented in README; `--offline` and `--input`

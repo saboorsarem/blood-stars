@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  BLOOD_VERSION: 0.0.26
+  BLOOD_VERSION: 0.0.28
 
 jobs:
   linux:
@@ -119,9 +119,45 @@ jobs:
           path: dist/blood-stars-windows-x86_64.exe
           if-no-files-found: error
 
+  macos:
+    name: Build macOS binary
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Blood ${{ env.BLOOD_VERSION }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 4 -o /tmp/install.sh "https://raw.githubusercontent.com/anomalyco/blood/v$BLOOD_VERSION/tools/install/install.sh"
+          sh /tmp/install.sh --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Check, lint, test and build
+        run: |
+          set -euo pipefail
+          blood --version
+          blood pkg lock
+          blood check
+          blood lint src/
+          blood test --engine vm --all-reaching
+          mkdir -p dist
+          blood build bloodstars.main -o dist/blood-stars-macos-x86_64
+          chmod +x dist/blood-stars-macos-x86_64
+          bash tests/integration.sh ./dist/blood-stars-macos-x86_64
+          file dist/blood-stars-macos-x86_64
+
+      - name: Upload macOS binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: blood-stars-macos-x86_64
+          path: dist/blood-stars-macos-x86_64
+          if-no-files-found: error
+
   publish:
     name: Publish GitHub release
-    needs: [linux, windows]
+    needs: [linux, macos, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -132,6 +168,12 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: blood-stars-linux-x86_64
+          path: dist
+
+      - name: Download macOS binary
+        uses: actions/download-artifact@v8
+        with:
+          name: blood-stars-macos-x86_64
           path: dist
 
       - name: Download Windows binary
@@ -146,6 +188,7 @@ jobs:
           mkdir -p release
           cp dist/blood-stars-linux-x86_64 release/
           cp dist/blood-stars-windows-x86_64.exe release/
+          cp dist/blood-stars-macos-x86_64 release/
           cp docs/star-history.svg release/star-history.svg
           cp docs/stars-badge.svg release/stars-badge.svg
           cp README.md LICENSE CHANGELOG.md release/
@@ -163,7 +206,7 @@ jobs:
           # blood-stars __TAG__
 
           Web-first release of the native, zero-FFI star-history chart generator written
-          in Blood 0.0.26. Same single binary: the CLI plus a live HTTP chart endpoint.
+          in Blood 0.0.28. Same single binary: the CLI plus a live HTTP chart endpoint.
 
           ## What is new
 
@@ -210,6 +253,7 @@ jobs:
           |---|---|
           | `blood-stars-linux-x86_64` | Linux x86-64 binary (CLI + `--serve`) |
           | `blood-stars-windows-x86_64.exe` | Windows x64 binary (CLI + `--serve`) |
+          | `blood-stars-macos-x86_64` | macOS x86-64 binary (CLI + `--serve`) |
           | `star-history.svg` | Sample chart for `saboorsarem/Blood-Office` |
           | `stars-badge.svg` | Sample stars badge |
           | `README.md`, `LICENSE`, `CHANGELOG.md` | Documentation |
@@ -236,7 +280,7 @@ jobs:
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
           shopt -s nullglob
-          assets=(release/blood-stars-linux-x86_64 release/blood-stars-windows-x86_64.exe release/star-history.svg release/stars-badge.svg release/README.md release/LICENSE release/CHANGELOG.md release/SHA256SUMS.txt)
+          assets=(release/blood-stars-linux-x86_64 release/blood-stars-macos-x86_64 release/blood-stars-windows-x86_64.exe release/star-history.svg release/stars-badge.svg release/README.md release/LICENSE release/CHANGELOG.md release/SHA256SUMS.txt)
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
             gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "blood-stars ${tag}" --notes-file RELEASE_NOTES.md

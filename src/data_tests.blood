@@ -56,3 +56,28 @@ test "filters ranges and validates repo slugs" {
     assert !valid_repo_slug("a/b/c")
     assert repo_file_stem("saboorsarem/Blood-Office") == "saboorsarem_Blood-Office"
 }
+
+test "expands weekly history buckets into timestamps with a baseline" {
+    let history = r#"[{"week":1798329600,"total":3,"days":[2,1,0,0,0,0,0]},{"week":1797724800,"total":2,"days":[0,0,0,0,0,0,2]}]"#
+    let series = series_from_history(history, "a/b", 10, 1798502400)?
+    assert series.repo == "a/b"
+    assert series.stars.len() == 10
+    assert series.stars[0] == 1798243200
+    assert series.stars[9] == 1798416000
+}
+
+test "history without a known total counts only the window" {
+    let history = r#"[{"week":1798329600,"total":2,"days":[2,0,0,0,0,0,0]}]"#
+    let series = series_from_history(history, "a/b", 0, 1798502400)?
+    assert series.stars.len() == 2
+    assert rejects_history("[]")
+    assert rejects_history("not json")
+    assert rejects_history(r#"{"week":1}"#)
+}
+
+fn rejects_history(text: str) -> bool {
+    let _ok = series_from_history(text, "a/b", 0, 0) catch {
+        DataError.BadJson | DataError.BadShape | DataError.BadTimestamp | DataError.Empty => return true
+    }
+    false
+}

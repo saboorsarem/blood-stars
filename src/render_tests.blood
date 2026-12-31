@@ -38,7 +38,7 @@ test "the minimal chart drops decorative noise" {
     assert !svg.contains("DATE (UTC)")
     assert !svg.contains("#4cc9f0")
     let circles = std.text.count(svg, "<circle")
-    assert circles == 1
+    assert circles == 2
     let gridlines = std.text.count(svg, "stroke-opacity=\"0.07\"")
     assert gridlines >= 1 && gridlines <= 5
 }
@@ -68,9 +68,10 @@ test "timeline axis switches labels and geometry" {
     assert date != timeline
 }
 
-test "a single series shows no legend, overlays do" {
+test "a single series still gets a legend, overlays too" {
     let single = render_svg(sample_series(), .None, sample_options(.Area, .Date))
-    assert std.text.count(single, "<circle") == 1
+    assert single.contains("saboorsarem/Blood-Office · 5")
+    assert std.text.count(single, "<circle") == 2
     let svg = render_svg(sample_series(), .Some(other_series()), sample_options(.Area, .Date))
     assert svg.contains("owner/other")
     assert svg.contains("#4cc9f0")

@@ -22,6 +22,15 @@ pub struct LoadResult {
     pub warning: str = ""
 }
 
+/// Successful fetch plus whether older stars were folded into a baseline.
+pub struct Fetched {
+    pub series: bloodstars.data.StarSeries
+    pub windowed: bool = false
+}
+
+/// A disk cache younger than this is reused without calling GitHub.
+pub const CACHE_FRESH_SECONDS: i64 = 21600
+
 fn token() -> str needs { std.sys.Env, std.sys.Process } {
     if std.sys.Env.var("GITHUB_TOKEN") is .Some(value) {
         if !value.trim().is_empty() { return value.trim().clone() }
@@ -38,54 +47,101 @@ fn token() -> str needs { std.sys.Env, std.sys.Process } {
     output.stdout.trim().clone()
 }
 
-fn curl_command(url: str, accept: str, auth: str) -> std.sys.Command {
+/// Write the Authorization header to a private curl config file so the token
+/// never appears in the process argv that other users can read.
+fn header_config(auth: str) -> str needs { std.sys.Fs, std.sys.Env } {
+    if auth.is_empty() { return "" }
+    let dir = std.path.join(std.sys.temp_dir(), "blood-stars")
+    let _made = ensure_private_dir(dir)
+    let path = std.path.join(dir, "curl-headers.conf")
+    let body = "header = \"Authorization: Bearer ${auth}\"\n"
+    std.sys.write_text(path, body) catch { std.sys.IoError { .. } => return "" }
+    path
+}
+
+fn ensure_private_dir(dir: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.create_dir_mode(dir, 448) catch { std.sys.IoError { .. } => return false }
+    true
+}
+
+fn drop_config(path: str) -> bool needs { std.sys.Fs } {
+    if path.is_empty() { return false }
+    std.sys.Fs.remove(path) catch { std.sys.IoError { .. } => return false }
+    true
+}
+
+fn curl_command(url: str, accept: str, auth: str) -> (std.sys.Command, str) needs { std.sys.Fs, std.sys.Env } {
     let cmd = std.sys.command("curl")
     let args: Vec<str> = ["-sS", "-f", "--max-time", "30", "-H", "User-Agent: blood-stars/0.2.0"]
     if !accept.is_empty() { args.push("-H"); args.push("Accept: ${accept}") }
-    if !auth.is_empty() { args.push("-H"); args.push("Authorization: Bearer ${auth}") }
+    let config = header_config(auth)
+    if !config.is_empty() { args.push("-K"); args.push(config.clone()) }
     args.push(url.clone())
     cmd.args = args
     cmd.timeout_ns = 45_000_000_000
-    cmd
+    (cmd, config)
 }
 
-/// Fetch every stargazer timestamp for `owner/name` from the GitHub REST API.
-/// Uses the system `curl` binary so the project stays pure Blood with zero FFI.
-pub fn fetch_github(repo: str) -> bloodstars.data.StarSeries needs { std.sys.Process, std.sys.Env } fails { FetchError } {
+fn github_get(url: str, accept: str, auth: str) -> str needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { FetchError } {
+    let (cmd, config) = curl_command(url, accept, auth)
+    let output = std.sys.Process.run(cmd) catch {
+        std.sys.IoError { .. } => {
+            drop_config(config)
+            fail FetchError.ProcessFailed { message: "could not run curl (install curl or use --offline with a cached file)" }
+        }
+        std.sys.Nonzero { output } => {
+            drop_config(config)
+            let detail = output.stderr.trim()
+            let msg = if detail.is_empty() { "GitHub API request failed (HTTP error)" } else { detail.clone() }
+            fail FetchError.HttpFailed { message: msg }
+        }
+    }
+    drop_config(config)
+    output.stdout
+}
+
+/// The repository's real star count, or 0 when the metadata call fails.
+fn repo_total(repo: str, auth: str) -> u64 needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    let url = "https://api.github.com/repos/${repo}"
+    let body = github_get(url, "application/vnd.github+json", auth) catch {
+        FetchError.BadRepo | FetchError.ProcessFailed { .. } | FetchError.HttpFailed { .. } | FetchError.BadResponse { .. } | FetchError.NoStars | FetchError.CacheMissing => return 0
+    }
+    let bytes = std.bytes.of_str(body)
+    let cursor = std.json.Cursor.new(bytes)
+    let total = cursor.opt_u64("stargazers_count") catch { std.json.Bad { .. } => return 0 }
+    if total is .Some(n) { return n }
+    0
+}
+
+/// Fetch a repository's star history from GitHub.
+///
+/// GitHub closed the public stargazer list in 2026 and added
+/// `GET /repos/{owner}/{name}/stargazers/history`, which returns weekly buckets of
+/// daily star counts for the last 30 weeks. The real star count comes from the repo
+/// API, so stars older than the window are folded into a baseline at its first day.
+pub fn fetch_github(repo: str) -> Fetched needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock } fails { FetchError } {
     if !bloodstars.data.valid_repo_slug(repo) { fail FetchError.BadRepo }
     let auth = token()
-    let all = Vec.new<i64>()
-    let page: u64 = 1
-    while page <= 50 {
-        let url = "https://api.github.com/repos/${repo}/stargazers?per_page=100&page=${page}"
-        let cmd = curl_command(url, "application/vnd.github.star+json", auth)
-        let output = std.sys.Process.run(cmd) catch {
-            std.sys.IoError { .. } => fail FetchError.ProcessFailed { message: "could not run curl (install curl or use --offline with a cached file)" }
-            std.sys.Nonzero { output } => {
-                let detail = output.stderr.trim()
-                let msg = if detail.is_empty() { "GitHub API request failed (HTTP error)" } else { detail.clone() }
-                fail FetchError.HttpFailed { message: msg }
-            }
-        }
-        let body = output.stdout
-        let page_series = bloodstars.data.parse_json(body) catch {
-            bloodstars.data.DataError.Empty => {
-                if page == 1 { fail FetchError.NoStars }
-                break
-            }
-            bloodstars.data.DataError.BadJson | bloodstars.data.DataError.BadShape | bloodstars.data.DataError.BadTimestamp => {
-                let preview = if body.len() > 160 { body[0..160].clone() } else { body.clone() }
-                fail FetchError.BadResponse { message: "unexpected GitHub response: ${preview.trim()}" }
-            }
-        }
-        let added = page_series.stars.len()
-        for t in page_series.stars { all.push(t) }
-        if added < 100 { break }
-        page += 1
+    let url = "https://api.github.com/repos/${repo}/stargazers/history"
+    let history = github_get(url, "application/vnd.github+json", auth)?
+    let now = now_seconds()
+    let recent = bloodstars.data.series_from_history(history, repo, 0, now) catch {
+        bloodstars.data.DataError.Empty => fail FetchError.NoStars
+        bloodstars.data.DataError.BadJson => fail FetchError.BadResponse { message: "unexpected GitHub history response" }
+        bloodstars.data.DataError.BadShape => fail FetchError.BadResponse { message: "unexpected GitHub history response" }
+        bloodstars.data.DataError.BadTimestamp => fail FetchError.BadResponse { message: "unexpected GitHub history response" }
     }
-    if all.is_empty() { fail FetchError.NoStars }
-    all.sort()
-    bloodstars.data.StarSeries { repo: repo.clone(), stars: all }
+    let total = repo_total(repo, auth)
+    if total > recent.stars.len() {
+        let windowed = bloodstars.data.series_from_history(history, repo, total, now) catch {
+            bloodstars.data.DataError.Empty => fail FetchError.NoStars
+            bloodstars.data.DataError.BadJson => fail FetchError.BadResponse { message: "unexpected GitHub history response" }
+            bloodstars.data.DataError.BadShape => fail FetchError.BadResponse { message: "unexpected GitHub history response" }
+            bloodstars.data.DataError.BadTimestamp => fail FetchError.BadResponse { message: "unexpected GitHub history response" }
+        }
+        return Fetched { series: windowed, windowed: true }
+    }
+    Fetched { series: recent, windowed: false }
 }
 
 /// Cache file path for a repository under a cache directory.
@@ -120,12 +176,47 @@ fn now_seconds() -> i64 needs { std.sys.Clock } {
     if ns >= 0 { ns / 1_000_000_000 } else { 0 }
 }
 
-/// Load a repo's series: live fetch first, falling back to cache; with
-/// `offline`, only the cache is used.
+/// The `fetched_at` stamp of a cache file, when one is readable.
+pub fn cache_fetched_at(cache_dir: str, repo: str) -> Option<i64> needs { std.sys.Fs } {
+    let path = cache_path(cache_dir, repo)
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => return .None
+    }
+    let bytes = std.bytes.of_str(text)
+    let cursor = std.json.Cursor.new(bytes)
+    let stamp = cursor.opt_str("fetched_at") catch { std.json.Bad { .. } => return .None }
+    if stamp is .Some(value) {
+        let seconds = bloodstars.timefmt.parse_iso_seconds(value) catch { bloodstars.timefmt.TimeError.BadIso => return .None }
+        return .Some(seconds)
+    }
+    .None
+}
+
+fn fresh_cache(cache_dir: str, repo: str, now: i64) -> Option<bloodstars.data.StarSeries> needs { std.sys.Fs } {
+    if cache_fetched_at(cache_dir, repo) is .Some(stamp) {
+        let age = now - stamp
+        if age >= 0 && age <= CACHE_FRESH_SECONDS {
+            let cached = read_cache(cache_dir, repo) catch {
+                FetchError.BadRepo | FetchError.ProcessFailed { .. } | FetchError.HttpFailed { .. } | FetchError.BadResponse { .. } | FetchError.NoStars | FetchError.CacheMissing => return .None
+            }
+            return .Some(cached)
+        }
+    }
+    .None
+}
+
+/// Load a repo's series: a fresh disk cache first, then a live fetch, then any
+/// older cache; with `offline`, only the cache is used.
 pub fn load_repo(repo: str, cache_dir: str, opts: LoadOptions) -> LoadResult needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock } fails { FetchError } {
     if opts.offline {
         let cached = read_cache(cache_dir, repo)?
         return LoadResult { series: cached, source: "cache" }
+    }
+    if !opts.no_cache {
+        let fresh = fresh_cache(cache_dir, repo, now_seconds())
+        if fresh is .Some(series) {
+            return LoadResult { series: series, source: "cache", warning: "" }
+        }
     }
     let live = fetch_github(repo) catch {
         FetchError.BadRepo => fail FetchError.BadRepo
@@ -137,10 +228,12 @@ pub fn load_repo(repo: str, cache_dir: str, opts: LoadOptions) -> LoadResult nee
             fail err
         }
     }
+    let windowed = live.windowed
     if !opts.no_cache {
-        let _saved = write_cache(cache_dir, live, now_seconds())
+        let _saved = write_cache(cache_dir, live.series, now_seconds())
     }
-    LoadResult { series: live, source: "live" }
+    let warning = if windowed { "GitHub's public star history covers the last 30 weeks; older stars are drawn as a flat baseline at the start of that window" } else { "" }
+    LoadResult { series: live.series, source: "live", warning: warning }
 }
 
 /// Human-readable message for a fetch failure.
@@ -158,13 +251,17 @@ pub fn error_text(err: FetchError) -> str {
 /// Estimate a repository's rank by stars with the GitHub search API.
 /// Returns `total_count + 1` for repositories with more stars, or `.None` if
 /// the request fails or is rate-limited.
-pub fn fetch_rank(stars: u64) -> Option<u64> needs { std.sys.Process, std.sys.Env } {
+pub fn fetch_rank(stars: u64) -> Option<u64> needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
     let auth = token()
     let url = "https://api.github.com/search/repositories?q=stars:%3E${stars}&per_page=1"
-    let cmd = curl_command(url, "application/vnd.github+json", auth)
+    let (cmd, config) = curl_command(url, "application/vnd.github+json", auth)
     let output = std.sys.Process.run(cmd) catch {
-        std.sys.IoError { .. } | std.sys.Nonzero { .. } => return .None
+        std.sys.IoError { .. } | std.sys.Nonzero { .. } => {
+            drop_config(config)
+            return .None
+        }
     }
+    drop_config(config)
     let bytes = std.bytes.of_str(output.stdout)
     let cursor = std.json.Cursor.new(bytes)
     let total = cursor.opt_u64("total_count") catch { std.json.Bad { .. } => return .None }
@@ -174,15 +271,19 @@ pub fn fetch_rank(stars: u64) -> Option<u64> needs { std.sys.Process, std.sys.En
 
 /// Publish timestamps of a repository's releases, ascending. Failures and
 /// repositories without releases yield an empty list.
-pub fn fetch_releases(repo: str) -> Vec<i64> needs { std.sys.Process, std.sys.Env } {
+pub fn fetch_releases(repo: str) -> Vec<i64> needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
     let out = Vec.new<i64>()
     if !bloodstars.data.valid_repo_slug(repo) { return out }
     let auth = token()
     let url = "https://api.github.com/repos/${repo}/releases?per_page=100"
-    let cmd = curl_command(url, "application/vnd.github+json", auth)
+    let (cmd, config) = curl_command(url, "application/vnd.github+json", auth)
     let output = std.sys.Process.run(cmd) catch {
-        std.sys.IoError { .. } | std.sys.Nonzero { .. } => return out
+        std.sys.IoError { .. } | std.sys.Nonzero { .. } => {
+            drop_config(config)
+            return out
+        }
     }
+    drop_config(config)
     let bytes = std.bytes.of_str(output.stdout)
     let cursor = std.json.Cursor.new(bytes)
     let mut_more = true

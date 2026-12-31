@@ -85,7 +85,72 @@ pub fn parse_json(text: str) -> StarSeries fails { DataError } {
             let stars = parse_array(stars_cursor)?
             if stars.is_empty() { fail DataError.Empty }
             stars.sort()
-            return StarSeries { repo: repo, stars: stars }
+            return StarSeries { repo: repo.clone(), stars: stars }
+        }
+        fail DataError.BadShape
+    } catch {
+        std.json.Bad { .. } => fail DataError.BadJson
+        _ => ?
+    }
+}
+
+/// Expand GitHub's weekly star-history buckets into per-star timestamps.
+///
+/// `history_json` is the array returned by
+/// `GET /repos/{owner}/{name}/stargazers/history`: one object per week with
+/// `week` (Unix seconds, Sunday) and `days` (seven daily star counts). `total`
+/// is the repository's star count from the repo API; stars older than the
+/// 30-week window become a flat baseline at the first day of the window.
+pub fn series_from_history(history_json: str, repo: str, total: u64, now: i64) -> StarSeries fails { DataError } {
+    try {
+        let bytes = std.bytes.of_str(history_json)
+        let cursor = std.json.Cursor.new(bytes)
+        let kind = cursor.kind()?
+        if kind is .Array {
+            let stars = Vec.new<i64>()
+            let more = true
+            while more {
+                let elem = cursor.next_elem()?
+                if elem is .Some(node) {
+                    let week = node.opt_u64("week")? ?? 0
+                    if week > 0 {
+                        let days_opt = node.opt_field("days")?
+                        if days_opt is .Some(dc) {
+                            let days_cursor = dc
+                            let slot: i64 = 0
+                            let day_more = true
+                            while day_more {
+                                let day = days_cursor.next_elem()?
+                                if day is .Some(cell) {
+                                    let count = cell.as_i64()?
+                                    let t = week.to_i64() + slot * 86400
+                                    if count > 0 && (now <= 0 || t <= now) {
+                                        for _k in 0..count.to_u64() { stars.push(t) }
+                                    }
+                                    slot += 1
+                                } else {
+                                    day_more = false
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    more = false
+                }
+            }
+            if stars.is_empty() { fail DataError.Empty }
+            stars.sort()
+            let recent = stars.len()
+            let grand = if total > recent { total } else { recent }
+            let first = stars[0]
+            for _b in 0..(grand - recent) { stars.push(first) }
+            if now > 0 {
+                let have = stars.len()
+                let missing = if grand > have { grand - have } else { 0 }
+                for _c in 0..missing { stars.push(now) }
+            }
+            stars.sort()
+            return StarSeries { repo: repo.clone(), stars: stars }
         }
         fail DataError.BadShape
     } catch {

@@ -8,6 +8,36 @@ All notable changes to `blood-stars` are documented here. The format follows
 
 ### Added
 
+- Star data now comes from `GET /repos/{owner}/{name}/stargazers/history` (weekly
+  buckets of daily counts for the last 30 weeks) plus `GET /repos/{owner}/{name}`
+  for the real total, so the 5,000-star pagination ceiling is gone and charts
+  work for any public repository, not only ones you own. Older stars become a
+  flat baseline and the CLI prints a warning.
+- CLI option parity with the endpoint: `--theme`, `--legend`, `--logscale`,
+  `--releases`. `--repo` is now required (or `--input` / `--serve`); the
+  personal default repository is gone and running bare prints help.
+- `--allow-repo LIST` (and `ServeOptions.allow`) restricts which repositories
+  `--serve` will chart: exact slugs or `owner/*` prefixes; others get
+  `403 repo_not_allowed`.
+- A fresh on-disk cache (under six hours old) is served without calling GitHub;
+  a live fetch only happens when the cache is older or missing.
+- `action.yml`: composite GitHub Action that builds blood-stars and renders a
+  chart from workflow inputs.
+- `Dockerfile` (multi-stage) and `.dockerignore` for `docker run` deployments;
+  macOS binaries are attached to releases.
+- README "Start here" block, refreshed data-source and authentication sections,
+  updated option table and test badge.
+
+### Changed
+
+- `HEAD` requests now return headers only (no body). CORS advertises
+  `GET, HEAD, OPTIONS`.
+- The response cache is keyed by the parsed, normalised parameters, so junk
+  query strings (`&cb=17`) can no longer bypass it; failed responses are cached
+  for 60 seconds.
+- The GitHub token is written to a curl config file inside a 0700 temp directory
+  and passed with `-K` instead of appearing in the process arguments.
+
 - Project icon set in `docs/assets/`: `icon-1024.png` down to `icon-32.png`
   (droplet, orbit and spark mark) with a transparent background that keeps the
   glowing red frame, a multi-size `favicon.ico`, and a 1280x640

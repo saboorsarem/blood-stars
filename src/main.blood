@@ -1,7 +1,6 @@
 namespace bloodstars
 
 pub const VERSION: str = "0.2.0"
-const DEFAULT_REPO: str = "saboorsarem/Blood-Office"
 const DEFAULT_CACHE_DIR: str = ".blood-stars-cache"
 
 @derive(Show)
@@ -79,11 +78,15 @@ USAGE:
   blood-stars [OPTIONS]
 
 OPTIONS:
-  --repo OWNER/NAME     Repository to chart (default: saboorsarem/Blood-Office)
+  --repo OWNER/NAME     Repository to chart (required unless --input or --serve)
   --input PATH          Read star timestamps from a local JSON file instead of fetching
   --out PATH            Output SVG path, or '-' for stdout (default: star-history.svg)
   --style STYLE         line | area | bars | pulse (default: area)
   --axis MODE           date | timeline (default: date)
+  --theme THEME         blood | dark | light (default: blood)
+  --legend POS          top-left | top-right | bottom-left | bottom-right | none
+  --logscale            Use a logarithmic star axis
+  --releases            Draw vertical markers for the repository's releases
   --title TEXT          Chart title (default: repository slug)
   --compare OWNER/NAME  Overlay a second repository on the same chart
   --from YYYY-MM-DD     Keep stars on or after this date (UTC)
@@ -99,6 +102,7 @@ OPTIONS:
   --port N              Port for --serve (default: 8787)
   --host ADDR           IPv4 address for --serve (default: 127.0.0.1)
   --cache-ttl SECONDS   In-memory response cache TTL for --serve (default: 600)
+  --allow-repo LIST     Comma separated repos the server may chart (owner/name or owner/*)
   --version             Print version
   --help, -h            Show this help
 
@@ -156,7 +160,7 @@ fn build_json(primary: bloodstars.data.StarSeries, source: str, out_path: str, s
 }
 
 fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, std.sys.Net } fails { AppError } {
-    let repo = DEFAULT_REPO.clone()
+    let repo = ""
     let repo_given = false
     let input = ""
     let out_path = "star-history.svg"
@@ -177,6 +181,11 @@ fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, s
     let port: u16 = 8787
     let host = "127.0.0.1"
     let cache_ttl: i64 = 600
+    let allow_repos = ""
+    let theme = bloodstars.render.ChartTheme.Blood
+    let legend = bloodstars.render.LegendPos.TopLeft
+    let logscale = false
+    let show_releases = false
 
     let i = 0
     while i < args.len() {
@@ -222,6 +231,32 @@ fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, s
             cache_ttl = std.text.parse_i64(args[i + 1].trim()) catch {
                 std.Malformed { .. } | std.Overflow { .. } => fail AppError.Message { text: "--cache-ttl needs seconds" }
             }
+            i += 2
+        } else if a == "--theme" {
+            if i + 1 >= args.len() { fail AppError.Message { text: "--theme needs a value" } }
+            if bloodstars.render.parse_theme(args[i + 1]) is .Some(value) {
+                theme = value
+            } else {
+                fail AppError.Message { text: "unknown theme ${args[i + 1]}; use blood, dark or light" }
+            }
+            i += 2
+        } else if a == "--legend" {
+            if i + 1 >= args.len() { fail AppError.Message { text: "--legend needs a value" } }
+            if bloodstars.render.parse_legend(args[i + 1]) is .Some(value) {
+                legend = value
+            } else {
+                fail AppError.Message { text: "unknown legend ${args[i + 1]}; use top-left, top-right, bottom-left, bottom-right or none" }
+            }
+            i += 2
+        } else if a == "--logscale" {
+            logscale = true
+            i += 1
+        } else if a == "--releases" {
+            show_releases = true
+            i += 1
+        } else if a == "--allow-repo" {
+            if i + 1 >= args.len() { fail AppError.Message { text: "--allow-repo needs a comma separated list" } }
+            allow_repos = args[i + 1].clone()
             i += 2
         } else if a == "--repo" {
             if i + 1 >= args.len() { fail AppError.Message { text: "--repo needs a value" } }
@@ -284,6 +319,10 @@ fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, s
     if out_path == "-" && json_out {
         fail AppError.Message { text: "--out - cannot be combined with --json" }
     }
+    if !serve_mode && input.is_empty() && !repo_given {
+        out_text(help_text())?
+        fail AppError.Message { text: "pass --repo owner/name to chart a repository" }
+    }
 
     if serve_mode {
         let serve_opts = bloodstars.serve.ServeOptions {
@@ -291,7 +330,8 @@ fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, s
             port: port,
             cache_dir: cache_dir.clone(),
             offline: offline,
-            ttl: cache_ttl
+            ttl: cache_ttl,
+            allow: allow_repos.clone()
         }
         bloodstars.serve.serve(serve_opts) catch {
             std.sys.IoError { .. } => fail AppError.Message { text: "cannot serve on ${host}:${port}" }
@@ -362,11 +402,19 @@ fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, s
     } else {
         "Star History"
     }
+    let release_marks = Vec.new<i64>()
+    if show_releases && !repo.is_empty() {
+        for stamp in bloodstars.fetch.fetch_releases(repo) { release_marks.push(stamp) }
+    }
     let opts = bloodstars.render.ChartOptions {
         style: style
         axis: axis
         title: chart_title
         particles: !no_particles
+        theme: theme
+        legend: legend
+        logscale: logscale
+        releases: release_marks
     }
 
     let rank_value: Option<u64> = .None

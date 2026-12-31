@@ -170,3 +170,23 @@ test "escapes error messages inside JSON bodies" {
     let err = json_error(400, "bad_param", "quote \" and backslash \\ here")
     assert std.text.contains(err.body, "quote \\\" and backslash \\\\ here")
 }
+
+test "cache keys ignore unknown parameters and normalise known ones" {
+    let a = parse_query("repo=saboorsarem/Blood-Office&cb=1")?
+    let b = parse_query("repo=saboorsarem%2FBlood-Office&cb=2&utm=x")?
+    assert canonical_key(a) == canonical_key(b)
+    let c = parse_query("repo=saboorsarem/Blood-Office&style=line")?
+    assert canonical_key(a) != canonical_key(c)
+}
+
+test "allow-list accepts exact slugs, owner wildcards and empty lists" {
+    let req = parse_query("repo=saboorsarem/Blood-Office")?
+    assert repos_allowed(req, "")
+    assert repos_allowed(req, "saboorsarem/Blood-Office")
+    assert repos_allowed(req, "saboorsarem/*")
+    assert !repos_allowed(req, "rust-lang/*")
+    assert !repos_allowed(req, "saboorsarem/blood-stars")
+    let both = parse_query("repo=saboorsarem/Blood-Office&repo=saboorsarem/blood-stars")?
+    assert !repos_allowed(both, "saboorsarem/Blood-Office")
+    assert repos_allowed(both, "saboorsarem/*")
+}
