@@ -215,7 +215,7 @@ if command -v curl >/dev/null 2>&1; then
   CODE="$(curl -s -o "$OUT/chart.json" -w '%{http_code}' "$BASE/v1/chart?repo=saboorsarem/Blood-Office&repo=saboorsarem/blood-stars&format=json&theme=dark&logscale=1")"
   [ "$CODE" = "200" ] || fail "json format returned HTTP $CODE"
   "$PY" - "$OUT" <<'JSONCHK'
-import json, sys
+import json, os, sys
 from pathlib import Path
 out = Path(sys.argv[1])
 data = json.loads((out / "chart.json").read_text(encoding="utf-8"))
