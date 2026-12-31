@@ -58,9 +58,6 @@ jobs:
           if [ -x "/c/Program Files/LLVM/bin/clang.exe" ]; then
             echo "C:/Program Files/LLVM/bin" >> "$GITHUB_PATH"
           fi
-          # Blood inspects native .zip archives with bsdtar: keep Windows' tar.exe
-          # (C:\Windows\System32) ahead of the GNU tar that Git Bash ships.
-          echo "C:/Windows/System32" >> "$GITHUB_PATH"
 
       - name: Lock, type-check, lint and test
         shell: bash
@@ -77,6 +74,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Blood inspects the pinned AWS-LC .zip archives with bsdtar: keep
+          # Windows' tar.exe ahead of the GNU tar that Git Bash ships.
+          export PATH="/c/Windows/System32:$PATH"
           blood build bloodstars.main -o blood-stars.exe
           ls -lh blood-stars.exe
 
