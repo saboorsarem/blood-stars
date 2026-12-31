@@ -8,6 +8,10 @@ pub struct ServeOptions {
     pub ttl: i64 = 600
     /// Comma separated repo allow-list (`owner/name` or `owner/*`); empty allows all.
     pub allow: str = ""
+    /// PEM certificate chain for HTTPS; empty serves plain HTTP.
+    pub tls_cert: str = ""
+    /// PEM private key matching `tls_cert`.
+    pub tls_key: str = ""
 }
 
 fn status_text(status: u16) -> str {
@@ -76,7 +80,18 @@ fn read_request(conn: std.os.Fd) -> str needs { std.sys.Net } {
 }
 
 /// Serve the chart API until the process is stopped.
-pub fn serve(opts: ServeOptions) needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+pub fn serve(opts: ServeOptions) needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, std.sys.Random, tls.Tls } fails { std.sys.IoError } {
+    if !opts.tls_cert.is_empty() {
+        if opts.tls_key.is_empty() {
+            fail std.sys.io(std.sys.IoKind.Invalid, "--tls-cert needs --tls-key")
+        }
+        serve_tls(opts)?
+        return
+    }
+    serve_plain(opts)?
+}
+
+fn serve_plain(opts: ServeOptions) needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let ip = std.sys.Ipv4Addr.parse(opts.host) catch { std.Malformed { .. } => fail std.sys.io(std.sys.IoKind.Invalid, opts.host) }
     let address = std.sys.SocketAddr.v4(ip, opts.port)
     let listener = std.sys.Net.listen(address, std.sys.ListenOptions { backlog: 64 })?
@@ -113,6 +128,46 @@ pub fn serve(opts: ServeOptions) needs { std.sys.Net, std.sys.Fs, std.sys.Proces
         let bytes: [u8] = payload
         std.sys.Net.send(conn, bytes) catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("blood-stars: client closed the connection before the response was written") }
         std.sys.Net.close_quiet(move conn)
+    }
+    std.sys.Net.close_quiet(move listener)
+    mut_running = false
+    let _ = mut_running
+}
+
+fn serve_tls(opts: ServeOptions) needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, std.sys.Random, tls.Tls } fails { std.sys.IoError } {
+    let chain = std.sys.Fs.read(opts.tls_cert) catch { std.sys.IoError { .. } => fail std.sys.io(std.sys.IoKind.Invalid, opts.tls_cert) }
+    let key = std.sys.Fs.read(opts.tls_key) catch { std.sys.IoError { .. } => fail std.sys.io(std.sys.IoKind.Invalid, opts.tls_key) }
+    let ip = std.sys.Ipv4Addr.parse(opts.host) catch { std.Malformed { .. } => fail std.sys.io(std.sys.IoKind.Invalid, opts.host) }
+    let address = std.sys.SocketAddr.v4(ip, opts.port)
+    let listener = std.sys.Net.listen(address, std.sys.ListenOptions { backlog: 64 })?
+    let port = std.sys.Net.local_port(listener) ?? opts.port
+    std.sys.Stdio.eprintln("blood-stars: serving https://${opts.host}:${port}  (GET /v1/chart?repo=owner/name  ·  offline=${opts.offline})")
+    let cache = bloodstars.web.Cache { ttl: opts.ttl }
+    let mut_running = true
+    while mut_running {
+        let conn = std.sys.Net.accept(listener) catch { std.sys.IoError { .. } => break }
+        let accepted = bloodstars.tlsserve.accept(chain, key, move conn)
+        match accepted {
+            .Some(stream) => {
+                let (open_stream, request) = bloodstars.tlsserve.read(move stream)
+                let resp = if request.is_empty() {
+                    bloodstars.web.json_error(400, "bad_request", "empty request")
+                } else {
+                    let line_end = std.text.find(request, "\r\n") catch { std.NotFound { .. } => request.len() }
+                    let line = request[0..line_end].clone()
+                    let parts = std.text.split_whitespace(line)
+                    if parts.len() < 2 {
+                        bloodstars.web.json_error(400, "bad_request", "malformed request line")
+                    } else {
+                        route(parts[0], parts[1], opts, mut cache)
+                    }
+                }
+                let head_only = std.text.contains(request, "HEAD /")
+                let payload = http_text(resp, head_only)
+                let _ok = bloodstars.tlsserve.write(move open_stream, payload)
+            }
+            .None => {}
+        }
     }
     std.sys.Net.close_quiet(move listener)
     mut_running = false

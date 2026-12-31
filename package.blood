@@ -4,4 +4,9 @@ Package {
     entry: "bloodstars.main"
     toolchain: "0.0.28"
     src: "src"
+    deps: [
+        Dep { name: "tls", source: .Blood, caps: [.Fs] }
+        Dep { name: "tls.io", source: .Blood, caps: [.Fs, .Net] }
+        Dep { name: "tls.awslc", source: .Blood, caps: [.Fs, .Random], allow_ffi: true }
+    ]
 }

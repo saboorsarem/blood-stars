@@ -8,6 +8,11 @@ All notable changes to `blood-stars` are documented here. The format follows
 
 ### Added
 
+- Native HTTPS: `--serve --tls-cert cert.pem --tls-key key.pem` terminates TLS
+  1.3 itself through Blood 0.0.28's `tls.awslc` backend (statically linked
+  AWS-LC), read through `tls.io`. No reverse proxy required; the certificate
+  chain must be a CA-issued leaf.
+
 - Star data now comes from `GET /repos/{owner}/{name}/stargazers/history` (weekly
   buckets of daily counts for the last 30 weeks) plus `GET /repos/{owner}/{name}`
   for the real total, so the 5,000-star pagination ceiling is gone and charts

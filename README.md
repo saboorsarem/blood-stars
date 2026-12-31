@@ -41,6 +41,7 @@ Try it in the browser — no install: **<https://saboorsarem.com/#live-chart>** 
 blood build bloodstars.main -o blood-stars                                   # 1. build
 ./blood-stars --repo owner/name --out star-history.svg                      # 2. chart a repo
 ./blood-stars --serve --port 8787 && open 'http://127.0.0.1:8787/v1/chart?repo=owner/name'  # 3. or serve it live
+./blood-stars --serve --tls-cert cert.pem --tls-key key.pem      # HTTPS on the same port
 ```
 
 Prebuilt Linux and Windows binaries are attached to every release. Build needs
@@ -242,6 +243,8 @@ blood-stars --repo saboorsarem/Blood-Office --offline --json
 | `--host ADDR` | IPv4 address to bind for `--serve` (default `127.0.0.1`) |
 | `--cache-ttl SECONDS` | In-memory response cache TTL for `--serve` (default `600`) |
 | `--allow-repo LIST` | Comma separated repos the server may chart (`owner/name` or `owner/*`) |
+| `--tls-cert PATH` | PEM certificate chain; with `--tls-key`, `--serve` answers HTTPS itself |
+| `--tls-key PATH` | PEM private key for `--tls-cert` |
 | `--version` | Print `blood-stars 0.2.0` |
 | `--help`, `-h` | Show help |
 
@@ -554,8 +557,12 @@ blocked in [GAP_ANALYSIS.md](GAP_ANALYSIS.md).
 
 Operational notes for any deployment:
 
-- Bind `127.0.0.1` (the default) and let a reverse proxy terminate TLS; pass
-  `--host 0.0.0.0` only when you mean to expose the port directly.
+- Bind `127.0.0.1` (the default) and let a reverse proxy terminate TLS, or let
+  blood-stars terminate TLS itself: `--tls-cert cert.pem --tls-key key.pem`
+  serves HTTPS on the same port using Blood 0.0.28's `tls.awslc` backend
+  (TLS 1.3, statically linked AWS-LC, no OpenSSL). The certificate must be a
+  leaf issued by a CA — a self-signed CA certificate used as a leaf is rejected.
+  Pass `--host 0.0.0.0` only when you mean to expose the port directly.
 - A token (`GITHUB_TOKEN` or `GH_TOKEN`) is optional: without one GitHub allows
   60 requests per hour per IP and the endpoint answers `429` when the budget is
   spent. On a shared server use a public-only token, and add
@@ -617,6 +624,8 @@ Honest status is tracked in [GAP_ANALYSIS.md](GAP_ANALYSIS.md):
 - **Live fetch dependency**: system `curl`; a GitHub token is optional (public
   endpoints, 60 requests per hour per IP). Offline and `--input` modes are fully
   native Blood.
+- **TLS**: `--tls-cert/--tls-key` uses Blood's `tls.awslc`, which the toolchain
+  marks early and unaudited — fine for a chart endpoint, not for secrets.
 - **30-week window**: GitHub only publishes weekly star buckets for the last 30
   weeks. Longer histories start from a baseline count, not real timestamps.
 

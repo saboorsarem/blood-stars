@@ -1,0 +1,87 @@
+namespace bloodstars.tlsserve
+
+/// A seed for one TLS handshake, from the OS random source.
+fn random_seed() -> [u8; 32] needs { std.sys.Random } {
+    let out: [u8; 32] = [0; 32]
+    let bytes = std.sys.Random.bytes(32) catch { std.os.Errno { .. } => return out }
+    for i in 0..32 {
+        if i < bytes.len() { out[i] = bytes[i] }
+    }
+    out
+}
+
+/// Drive a TLS 1.3 handshake on `conn` and return the established stream.
+pub fn accept(chain: Vec<u8>, key: Vec<u8>, move conn: std.os.Fd) -> Option<tls.io.Stream> needs { std.sys.Net, std.sys.Random, std.sys.Stdio, tls.Tls } {
+    let identity = tls.ServerIdentity.from_pem(chain, key, Vec.new<str>()) catch {
+        err => {
+            std.sys.Stdio.eprintln("blood-stars: TLS setup failed (${err}); check --tls-cert and --tls-key")
+            std.sys.Net.close_quiet(move conn)
+            return .None
+        }
+    }
+    let config = tls.ServerConfig { identities: [identity] }
+    let server = tls.Tls.open_server(config) catch {
+        _ => {
+            std.sys.Stdio.eprintln("blood-stars: TLS server setup failed; check --tls-cert and --tls-key")
+            std.sys.Net.close_quiet(move conn)
+            return .None
+        }
+    }
+    let seed = random_seed()
+    let state = tls.io.Handshake.server_manual(server, move conn, seed) catch {
+        _ => {
+            std.sys.Stdio.eprintln("blood-stars: TLS handshake could not start")
+            server.abandon()
+            return .None
+        }
+    }
+    server.abandon()
+    match state.advance() catch {
+        _ => {
+            std.sys.Stdio.eprintln("blood-stars: TLS handshake failed")
+            return .None
+        }
+    } {
+        .Open { stream } => .Some(stream)
+        .Waiting { hs } => {
+            std.sys.Stdio.eprintln("blood-stars: TLS handshake timed out")
+            hs.close()
+            .None
+        }
+    }
+}
+
+/// Read one HTTP request over a TLS stream and return it with the stream.
+pub fn read(move stream: tls.io.Stream) -> (tls.io.Stream, str) needs { std.sys.Net, tls.Tls } {
+    let current = stream
+    let text = ""
+    let reading = true
+    while reading {
+        let plain = std.bytes.Bytes.new()
+        let (next, flow) = current.read(mut plain)
+        current = next
+        if flow is .Moved { .. } {
+            let chunk = std.bytes.Bytes.to_str(plain) ?? ""
+            if !chunk.is_empty() { text.push(chunk) }
+        }
+        if flow is .Blocked { reading = false }
+        if flow is .Ended { reading = false }
+        if flow is .Failed { .. } { reading = false }
+        if std.text.contains(text, "\r\n\r\n") { reading = false }
+        if text.len() > 16384 { reading = false }
+    }
+    (current, text)
+}
+
+pub fn write(move stream: tls.io.Stream, payload: str) -> bool needs { std.sys.Net, tls.Tls } {
+    let current = stream
+    let data: [u8] = payload
+    let (next, flow) = current.write(data)
+    current = next
+    let wrote = true
+    if flow is .Failed { .. } { wrote = false }
+    let state = current.flush()
+    if state is .Failed { .. } { wrote = false }
+    current.close()
+    wrote
+}
