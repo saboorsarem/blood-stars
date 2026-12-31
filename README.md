@@ -11,7 +11,7 @@
 <p align="center">
   <img src="docs/assets/badges/version.svg" alt="release v0.3.0">
   <img src="docs/assets/badges/license.svg" alt="license MIT">
-  <img src="docs/assets/badges/blood.svg" alt="written in Blood 0.0.28">
+  <img src="docs/assets/badges/blood.svg" alt="written in Blood 0.0.29">
   <img src="docs/assets/badges/tests.svg" alt="36 VM tests passing">
   <img src="docs/assets/badges/endpoint.svg" alt="HTTP endpoint GET /v1/chart">
   <img src="docs/assets/badges/ffi.svg" alt="no FFI">
@@ -45,7 +45,7 @@ blood build bloodstars.main -o blood-stars                                   # 1
 ```
 
 Prebuilt Linux and Windows binaries are attached to every release. Build needs
-Blood 0.0.28 and Clang 16+; live fetching needs the `curl` binary at runtime.
+Blood 0.0.29 and Clang 16+; live fetching needs the `curl` binary at runtime.
 
 Embed the result in any README with one line:
 
@@ -74,7 +74,7 @@ below or in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 ## Quick start
 
 ```sh
-# Build (Blood 0.0.28 + Clang 16+, needs the curl binary at runtime for live fetches)
+# Build (Blood 0.0.29 + Clang 16+, needs the curl binary at runtime for live fetches)
 blood check && blood lint src/ && blood test --engine vm --all-reaching
 blood build bloodstars.main -o blood-stars
 
@@ -162,7 +162,7 @@ layers, error model and layout coordinates.
 
 ## Install / build
 
-Requires **Blood 0.0.28** and Clang 16+. The toolchain pin lives in
+Requires **Blood 0.0.29** and Clang 16+. The toolchain pin lives in
 `package.blood` and `package.lock` has zero external dependencies.
 
 ```sh
@@ -558,7 +558,7 @@ Operational notes for any deployment:
 
 - Bind `127.0.0.1` (the default) and let a reverse proxy terminate TLS, or let
   blood-stars terminate TLS itself: `--tls-cert cert.pem --tls-key key.pem`
-  serves HTTPS on the same port using Blood 0.0.28's `tls.awslc` backend
+  serves HTTPS on the same port using Blood 0.0.29's `tls.awslc` backend
   (TLS 1.3, statically linked AWS-LC, no OpenSSL). The certificate must be a
   leaf issued by a CA — a self-signed CA certificate used as a leaf is rejected.
   Pass `--host 0.0.0.0` only when you mean to expose the port directly.

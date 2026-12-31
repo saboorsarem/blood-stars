@@ -55,7 +55,7 @@ inputs:
   blood-version:
     description: Blood toolchain version used to build the binary.
     required: false
-    default: "0.0.28"
+    default: "0.0.29"
 
 runs:
   using: composite

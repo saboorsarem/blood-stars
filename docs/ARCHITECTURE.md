@@ -1,6 +1,6 @@
 # Architecture
 
-`blood-stars` is a single-package Blood 0.0.28 CLI with zero external package
+`blood-stars` is a single-package Blood 0.0.29 CLI with zero external package
 dependencies. It fetches or reads star timestamps, normalizes them to Unix
 seconds, lays out a 1200×640 SVG chart using integer/tenth-pixel math, and
 writes deterministic output.
@@ -227,18 +227,18 @@ grid; release markers are drawn only inside the visible date window (max 16).
   independently in Python; stdout mode; error paths; the `--serve` endpoint
   over a real loopback socket (SVG/JSON/badge/multi-repo and 400/404/503
   error bodies); optional live fetch/cache.
-- **Linux CI:** Ubuntu runner, install Clang/lld + Blood 0.0.28 via official
+- **Linux CI:** Ubuntu runner, install Clang/lld + Blood 0.0.29 via official
   installer, lock, check, lint, VM tests, build, integration, live check with
   `GITHUB_TOKEN`, upload binary artifact.
 - **Windows CI:** Windows runner, ensure LLVM/Clang on PATH, install Blood
-  0.0.28, same gates, native build, integration with `.exe`, upload artifact.
+  0.0.29, same gates, native build, integration with `.exe`, upload artifact.
 - **Release:** tag `v*` builds both binaries, runs tests, assembles release
   directory with binaries, `star-history.svg`, `stars-badge.svg`, README,
   LICENSE, CHANGELOG and `SHA256SUMS.txt`, then creates/updates GitHub release.
 
 ## Build constraints
 
-- Blood 0.0.28 pinned in `package.blood`; `package.lock` has zero dependencies.
+- Blood 0.0.29 pinned in `package.blood`; `package.lock` has zero dependencies.
 - No C/Rust/TypeScript/Node/FFI sources in the repository.
 - Linux build requires Clang 16+ and lld; Windows build requires Clang/LLVM +
   MSVC Build Tools/Windows SDK (GitHub `windows-latest` provides both).

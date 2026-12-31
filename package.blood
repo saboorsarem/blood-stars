@@ -2,7 +2,7 @@ Package {
     name: "bloodstars"
     version: "0.3.0"
     entry: "bloodstars.main"
-    toolchain: "0.0.28"
+    toolchain: "0.0.29"
     src: "src"
     deps: [
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
