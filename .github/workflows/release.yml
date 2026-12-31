@@ -120,6 +120,9 @@ jobs:
           blood lint src/
           blood test --engine vm --all-reaching
           mkdir -p dist
+          # Blood inspects the pinned AWS-LC .zip archives with bsdtar: keep
+          # Windows' tar.exe ahead of the GNU tar that Git Bash ships.
+          export PATH="/c/Windows/System32:$PATH"
           blood build bloodstars.main -o dist/blood-stars-windows-x86_64.exe
           bash tests/integration.sh ./dist/blood-stars-windows-x86_64.exe
 
