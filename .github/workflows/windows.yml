@@ -58,6 +58,9 @@ jobs:
           if [ -x "/c/Program Files/LLVM/bin/clang.exe" ]; then
             echo "C:/Program Files/LLVM/bin" >> "$GITHUB_PATH"
           fi
+          # Blood inspects native .zip archives with bsdtar: keep Windows' tar.exe
+          # (C:\Windows\System32) ahead of the GNU tar that Git Bash ships.
+          echo "C:/Windows/System32" >> "$GITHUB_PATH"
 
       - name: Lock, type-check, lint and test
         shell: bash
