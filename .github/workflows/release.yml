@@ -61,12 +61,6 @@ jobs:
           bash tests/integration.sh ./dist/blood-stars-linux-x86_64
           file dist/blood-stars-linux-x86_64
 
-      - name: Upload Linux binary
-        uses: actions/upload-artifact@v7
-        with:
-          name: blood-stars-linux-x86_64
-          path: dist/blood-stars-linux-x86_64
-          if-no-files-found: error
 
   windows:
     name: Build Windows binary
@@ -127,12 +121,6 @@ jobs:
           (export PATH="/c/Windows/System32:$PATH"; blood build bloodstars.main -o dist/blood-stars-windows-x86_64.exe)
           bash tests/integration.sh ./dist/blood-stars-windows-x86_64.exe
 
-      - name: Upload Windows binary
-        uses: actions/upload-artifact@v7
-        with:
-          name: blood-stars-windows-x86_64
-          path: dist/blood-stars-windows-x86_64.exe
-          if-no-files-found: error
 
   macos:
     name: Build macOS binary
@@ -163,12 +151,6 @@ jobs:
           bash tests/integration.sh ./dist/blood-stars-macos-x86_64
           file dist/blood-stars-macos-x86_64
 
-      - name: Upload macOS binary
-        uses: actions/upload-artifact@v7
-        with:
-          name: blood-stars-macos-x86_64
-          path: dist/blood-stars-macos-x86_64
-          if-no-files-found: error
 
   publish:
     name: Publish GitHub release
@@ -179,31 +161,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Download Linux binary
-        uses: actions/download-artifact@v8
-        with:
-          name: blood-stars-linux-x86_64
-          path: dist
-
-      - name: Download macOS binary
-        uses: actions/download-artifact@v8
-        with:
-          name: blood-stars-macos-x86_64
-          path: dist
-
-      - name: Download Windows binary
-        uses: actions/download-artifact@v8
-        with:
-          name: blood-stars-windows-x86_64
-          path: dist
-
       - name: Assemble release assets and checksums
         run: |
           set -euo pipefail
           mkdir -p release
-          cp dist/blood-stars-linux-x86_64 release/
-          cp dist/blood-stars-windows-x86_64.exe release/
-          cp dist/blood-stars-macos-x86_64 release/
           cp docs/star-history.svg release/star-history.svg
           cp docs/stars-badge.svg release/stars-badge.svg
           cp README.md LICENSE CHANGELOG.md release/
@@ -243,7 +204,7 @@ jobs:
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
           shopt -s nullglob
-          assets=(release/blood-stars-linux-x86_64 release/blood-stars-macos-x86_64 release/blood-stars-windows-x86_64.exe release/star-history.svg release/stars-badge.svg release/README.md release/LICENSE release/CHANGELOG.md release/SHA256SUMS.txt)
+          assets=(release/star-history.svg release/stars-badge.svg release/README.md release/LICENSE release/CHANGELOG.md release/SHA256SUMS.txt)
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
             gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "blood-stars ${tag}" --notes-file RELEASE_NOTES.md

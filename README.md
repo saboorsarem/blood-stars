@@ -175,16 +175,15 @@ blood build bloodstars.main -o blood-stars
 > **Release status:** `v0.3.0` is the current release (web-first: the CLI plus
 > the live endpoint). The earlier `v0.1.0` release and tag were removed on
 > 2026-12-30 — that build shipped the CLI only and its Windows binary did not run
-> on Windows. Each release attaches:
+> on Windows. Releases ship source only — the GitHub source archives plus the
+> files below — and binaries are built from the tag with the commands above:
 
 | Asset | Description |
 |---|---|
-| `blood-stars-linux-x86_64` | Linux x86-64 binary (CLI + `--serve`) |
-| `blood-stars-windows-x86_64.exe` | Windows x64 binary (CLI + `--serve`) |
 | `star-history.svg` | Sample chart for `saboorsarem/Blood-Office` |
 | `stars-badge.svg` | Sample `stars: N` badge |
 | `README.md`, `LICENSE`, `CHANGELOG.md` | Documentation shipped with the release |
-| `SHA256SUMS.txt` | SHA-256 checksums for all assets |
+| `SHA256SUMS.txt` | SHA-256 checksums for the attached files |
 
 No deployment is claimed: `--serve` binds `127.0.0.1` by default and the embed
 snippets below use a placeholder host you replace with your own.

@@ -17,11 +17,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Download blood-stars v0.3.0
+      - name: Install Blood 0.0.28
         run: |
           set -euo pipefail
-          curl -fsSL -o /tmp/blood-stars \
-            "https://github.com/saboorsarem/blood-stars/releases/download/v0.3.0/blood-stars-linux-x86_64"
+          curl -fsSL -o /tmp/install.sh \
+            "https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.sh"
+          sh /tmp/install.sh --version 0.0.28
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Build blood-stars
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v0.3.0 https://github.com/saboorsarem/blood-stars /tmp/blood-stars-src
+          cd /tmp/blood-stars-src
+          blood build bloodstars.main -o /tmp/blood-stars
           chmod +x /tmp/blood-stars
 
       - name: Regenerate chart and badge

@@ -1,14 +1,15 @@
 ## Assets
 
+Releases ship **source only**: the GitHub source archives plus the documentation
+and sample artwork below. Binaries are not attached — build them yourself with
+Blood 0.0.28 (see the README "Install / build" section).
+
 | Asset | Description |
 |---|---|
-| `blood-stars-linux-x86_64` | Linux x86-64 binary (CLI + `--serve`) |
-| `blood-stars-windows-x86_64.exe` | Windows x64 binary (CLI + `--serve`) |
-| `blood-stars-macos-x86_64` | macOS x86-64 binary (CLI + `--serve`) |
 | `star-history.svg` | Sample chart for `saboorsarem/Blood-Office` |
 | `stars-badge.svg` | Sample stars badge |
-| `README.md`, `LICENSE`, `CHANGELOG.md` | Documentation |
-| `SHA256SUMS.txt` | SHA-256 checksums for all release assets |
+| `README.md`, `LICENSE`, `CHANGELOG.md` | Documentation shipped with the release |
+| `SHA256SUMS.txt` | SHA-256 checksums for the attached files |
 
 Verify downloads with `sha256sum -c SHA256SUMS.txt` (Linux) or
 `certutil -hashfile <file> SHA256` (Windows).

@@ -6,6 +6,13 @@ All notable changes to `blood-stars` are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Releases now ship source only: the GitHub source archives plus the README,
+  license, changelog, sample chart, badge and their checksums. Platform binaries
+  are built from the tag by the release workflow for verification but are no
+  longer attached as assets.
+
 ## [0.3.0] — 2026-12-31
 
 Second feature release: 30-week star history, native HTTPS, a repository allow
