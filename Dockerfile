@@ -6,7 +6,7 @@
 
 FROM ubuntu:24.04 AS build
 
-ARG BLOOD_VERSION=0.0.29
+ARG BLOOD_VERSION=0.0.30
 ENV PATH=/root/.blood/bin:$PATH
 
 RUN apt-get update \

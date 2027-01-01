@@ -17,12 +17,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Install Blood 0.0.29
+      - name: Install Blood 0.0.30
         run: |
           set -euo pipefail
           curl -fsSL -o /tmp/install.sh \
-            "https://raw.githubusercontent.com/anomalyco/blood/v0.0.29/tools/install/install.sh"
-          sh /tmp/install.sh --version 0.0.29
+            "https://raw.githubusercontent.com/anomalyco/blood/v0.0.30/tools/install/install.sh"
+          sh /tmp/install.sh --version 0.0.30
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
       - name: Build blood-stars

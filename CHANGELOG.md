@@ -8,9 +8,9 @@ All notable changes to `blood-stars` are documented here. The format follows
 
 ### Changed
 
-- Upgraded the pinned Blood toolchain to `0.0.29` and refreshed `package.lock`
-  (`tls`, `tls.io`, `tls.awslc`) against tag `v0.0.29`; docs, badges, Dockerfile,
-  action and CI workflows now reference `0.0.29`.
+- Upgraded the pinned Blood toolchain to `0.0.30` and refreshed `package.lock`
+  (`tls`, `tls.io`, `tls.awslc`) against tag `v0.0.30`; docs, badges, Dockerfile,
+  action and CI workflows now reference `0.0.30`.
 - Releases now ship source only: the GitHub source archives plus the README,
   license, changelog, sample chart, badge and their checksums. Platform binaries
   are built from the tag by the release workflow for verification but are no

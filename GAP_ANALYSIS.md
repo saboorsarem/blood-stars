@@ -130,7 +130,7 @@ it is implemented and tested.
 
 - **Status:** Live fetch invokes the system `curl` binary.
 - **Why:** Pure-Blood HTTPS would require Blood's `tls`/`http` packages and
-  certificates; TLS in Blood 0.0.29 is early/pre-alpha and networking packages
+  certificates; TLS in Blood 0.0.30 is early/pre-alpha and networking packages
   may pull FFI constraints. Using `curl` keeps the tool zero-FFI and works on
   Windows and Linux CI.
 - **Constraint, not hidden:** Documented in README; `--offline` and `--input`

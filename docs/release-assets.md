@@ -2,7 +2,7 @@
 
 Releases ship **source only**: the GitHub source archives plus the documentation
 and sample artwork below. Binaries are not attached — build them yourself with
-Blood 0.0.29 (see the README "Install / build" section).
+Blood 0.0.30 (see the README "Install / build" section).
 
 | Asset | Description |
 |---|---|
